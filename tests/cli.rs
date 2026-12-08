@@ -1980,3 +1980,47 @@ fn a_project_root_or_repo_that_is_a_linked_worktree_is_never_deleted() {
         [("other".into(), "candidate".into())]
     );
 }
+
+#[test]
+fn a_thread_worktree_that_is_a_project_root_is_never_deleted() {
+    let fixture = Fixture::new();
+    let used = fixture.worktree("used");
+    fixture.thread("t1", &used, OLD);
+    fixture
+        .db
+        .execute(
+            "INSERT INTO projection_projects VALUES ('p2', 'used', ?1)",
+            params![used.to_str().unwrap()],
+        )
+        .unwrap();
+
+    let (_, outcomes) = fixture.run(&["apply", "--force"]);
+
+    assert_eq!(outcomes, serde_json::json!([]));
+    assert!(used.exists());
+}
+
+#[test]
+fn a_worktree_without_readable_git_records_counts_as_active() {
+    let fixture = Fixture::new();
+    let unborn = fixture.dir.path().join("unborn");
+    git(
+        &fixture.root(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--orphan",
+            "-b",
+            "unborn",
+            unborn.to_str().unwrap(),
+        ],
+    );
+    let git_dir = git(&unborn, &["rev-parse", "--absolute-git-dir"]);
+    std::fs::remove_file(Path::new(&git_dir).join("index")).unwrap();
+
+    let plan = fixture.plan();
+
+    assert_eq!(plan["recent"], 1);
+    assert_eq!(plan["worktrees"], serde_json::json!([]));
+}

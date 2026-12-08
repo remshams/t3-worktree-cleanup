@@ -26,9 +26,9 @@ have no T3 activity, and someone may edit them by hand.
 The plan also covers the linked worktrees of every T3 project's repository,
 including deleted and archived projects, and of each repository given with
 `--repo`. A project root that isn't a git repository is skipped; a `--repo`
-that can't be listed stops the tool. The main worktree, bare repositories, T3
-project roots and `--repo` paths are never candidates, even when they are
-linked worktrees of another repository. Each worktree reports an `origin`: `t3` when threads use
+that can't be listed stops the tool. The main worktree, bare repositories, and
+worktrees that are or contain a T3 project root or a `--repo` path are never
+candidates. Each worktree reports an `origin`: `t3` when threads use
 it or it's an orphan in T3's worktrees directory, `git` when only git lists it.
 `--project` matches a git worktree by its T3 project or, for `--repo`, by the
 main worktree's folder name or root, which then also fill `project` and

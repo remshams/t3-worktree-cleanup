@@ -51,8 +51,8 @@ flowchart TD
    the default branch since the merge base. In a repository without a remote,
    the local default branch takes the place of `origin/<default>`, as recorded
    in [ADR 0008](adr/0008-local-upstream-and-subject-match.md). Otherwise it is
-   `skipped`, or `skipped` and not forceable when a check fails. `qualifiedBy` names the
-   check that passed. Uncommitted, untracked and ignored files don't block
+   `skipped`, or `skipped` and not forceable when a check fails. `qualifiedBy`
+   names the check that passed. Uncommitted, untracked and ignored files don't block
    deletion. The checked-out branch is marked for deletion unless it is `main`,
    `master`, the remote default branch or the local default branch.
 5. An orphaned worktree is a `candidate` when the main repository, found through

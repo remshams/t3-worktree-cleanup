@@ -203,31 +203,61 @@ fn patch_ids(worktree: &Path, range: &str) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
-/// Whether `source`, since it split off from HEAD, has a commit with the same
+/// Whether `upstream`, since it split off from HEAD, has a commit with the same
 /// subject and author email as each of `commits`, which must be on HEAD and
 /// missing from `upstream`. Weaker evidence than a patch: it holds after a
 /// rebase that changed a commit, but also for an unrelated commit that happens
 /// to share both.
-pub fn subjects_merged(
+pub fn subjects_merged(worktree: &Path, upstream: &str, commits: &[String]) -> Result<bool> {
+    subjects_match(worktree, upstream, &[&format!("HEAD..{upstream}")], commits)
+}
+
+/// Like `subjects_merged`, but the matches must come from `origin/<branch>`,
+/// which must be merged into `upstream`. Only the branch's own commits count:
+/// with `--first-parent`, commits that a merge of the default branch brought
+/// into it stay out.
+pub fn branch_subjects_merged(
+    worktree: &Path,
+    branch: &str,
+    upstream: &str,
+    commits: &[String],
+) -> Result<bool> {
+    let remote = format!("refs/remotes/origin/{branch}");
+    // Also fails when the remote branch doesn't exist.
+    let args = ["merge-base", "--is-ancestor", &remote, upstream];
+    if !output(worktree, &args, &[], None)?.status.success() {
+        return Ok(false);
+    }
+    let source = ["--first-parent", &format!("HEAD..{remote}")];
+    subjects_match(worktree, upstream, &source, commits)
+}
+
+/// Whether the commits `source` selects have the subject and author email of
+/// each of `commits`.
+fn subjects_match(
     worktree: &Path,
     upstream: &str,
-    source: &str,
+    source: &[&str],
     commits: &[String],
 ) -> Result<bool> {
     let source_subjects: HashSet<(String, String)> =
-        authored_subjects(worktree, &format!("HEAD..{source}"))?
-            .into_values()
-            .collect();
-    let head = authored_subjects(worktree, &format!("{upstream}..HEAD"))?;
+        authored_subjects(worktree, source)?.into_values().collect();
+    let head = authored_subjects(worktree, &[&format!("{upstream}..HEAD")])?;
     Ok(commits.iter().all(|commit| {
         head.get(commit)
             .is_some_and(|key| source_subjects.contains(key))
     }))
 }
 
-/// Author email, lowercased, and subject of each commit in `range`, by commit.
-fn authored_subjects(worktree: &Path, range: &str) -> Result<HashMap<String, (String, String)>> {
-    let log = git(worktree, &["log", "--format=%H%x00%ae%x00%s", range])?;
+/// Author email, lowercased, and subject of each commit `selection` picks, by
+/// commit.
+fn authored_subjects(
+    worktree: &Path,
+    selection: &[&str],
+) -> Result<HashMap<String, (String, String)>> {
+    let mut args = vec!["log", "--format=%H%x00%ae%x00%s"];
+    args.extend_from_slice(selection);
+    let log = git(worktree, &args)?;
     Ok(log
         .lines()
         .filter_map(|line| {
@@ -237,19 +267,6 @@ fn authored_subjects(worktree: &Path, range: &str) -> Result<HashMap<String, (St
             Some((commit, (email, fields.next()?.to_string())))
         })
         .collect())
-}
-
-/// The full ref of `origin/<branch>` if it exists and is merged into `upstream`.
-pub fn merged_remote_branch(
-    worktree: &Path,
-    branch: &str,
-    upstream: &str,
-) -> Result<Option<String>> {
-    let remote = format!("refs/remotes/origin/{branch}");
-    // Also fails when the remote branch doesn't exist.
-    let args = ["merge-base", "--is-ancestor", &remote, upstream];
-    let merged = output(worktree, &args, &[], None)?.status.success();
-    Ok(merged.then_some(remote))
 }
 
 /// Whether `worktree` is a shallow clone in which HEAD and `upstream` have no

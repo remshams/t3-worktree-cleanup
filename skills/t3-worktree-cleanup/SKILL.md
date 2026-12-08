@@ -39,10 +39,12 @@ example, `merged into main (local, no remote; patch check)`.
 
 The subject match is weaker evidence than the other checks. An unrelated
 commit with the same subject and author also matches, so the changes may never
-have landed. A named branch matches only against its own `origin/<branch>`,
-which must be merged into the default branch and have commits HEAD lacks. A
-detached HEAD matches against the default branch. An orphaned worktree (`orphaned: true`) is a folder whose
-git metadata is gone. It may have no threads.
+have landed. A named branch matches only against the first-parent commits of
+its own `origin/<branch>` that HEAD lacks, and that branch must be merged into
+the default branch. A detached HEAD matches against the default branch.
+
+An orphaned worktree (`orphaned: true`) is a folder whose git metadata is gone.
+It may have no threads.
 
 ## 2. Show the user
 

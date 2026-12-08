@@ -1988,6 +1988,36 @@ fn repo_adds_the_worktrees_of_another_repository() {
 }
 
 #[test]
+fn deleted_branch_of_a_repo_worktree_restores_in_the_reported_repository() {
+    let fixture = Fixture::new();
+    let origin = fixture.origin();
+    git(
+        fixture.dir.path(),
+        &["clone", "--quiet", origin.to_str().unwrap(), "other"],
+    );
+    let other = fixture.dir.path().join("other");
+    let side = manual_worktree(&other, &fixture.dir.path().join("side"));
+    let sha = git(&other, &["rev-parse", "side"]);
+
+    let (code, outcomes) = fixture.run(&[
+        "apply",
+        "--older-than",
+        "0h",
+        "--repo",
+        other.to_str().unwrap(),
+        side.to_str().unwrap(),
+    ]);
+
+    assert_eq!(code, 0);
+    let branch = &outcomes[0]["branch"];
+    assert_eq!(branch["deleted"], true);
+    let repository = Path::new(branch["repository"].as_str().unwrap());
+    assert_eq!(repository, std::fs::canonicalize(&other).unwrap());
+    git(repository, &["branch", "side", &sha]);
+    assert_eq!(git(&other, &["rev-parse", "side"]), sha);
+}
+
+#[test]
 fn repo_that_is_not_a_repository_is_an_error() {
     let fixture = Fixture::new();
     let nowhere = fixture.dir.path().join("nowhere");

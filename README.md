@@ -47,6 +47,20 @@ any path failed and 2 if the tool could not run.
   merge). The default branch comes from `origin/HEAD`, then `origin/main` or
   `origin/master`. `qualifiedBy` names the check that passed. In a shallow
   clone without a merge base the check fails.
+- **Subject match**: when the patch and tree checks fail, a commit also counts
+  as merged if the default branch has a commit with the same subject and author
+  email since the branches split. That covers commits a rebase changed before
+  they were merged, after which main changed the same lines. A named branch
+  also needs `origin/<branch>` with commits of its own, merged into the default
+  branch. A detached HEAD needs only the subject match. This is weaker evidence
+  than the other checks: an unrelated upstream commit with the same subject and
+  author, such as a second `fix lint`, counts too, and the changes may never have
+  landed. `qualifiedBy` reads `merged into origin/<default> (subject match)`, so
+  check those candidates before you apply.
+- **No remote**: in a repository without a remote, the patch, tree and subject
+  checks run against the local default branch (`init.defaultBranch`, then
+  `main` or `master`). A branch that `main` contains qualifies as
+  `merged into main (local, no remote; patch check)`.
 - **Orphaned worktrees**: folders under `<base>/worktrees` whose `.git` file
   points to git metadata that no longer exists, also when no thread uses them.
   The tool hashes every file git wouldn't ignore and looks it up in the main

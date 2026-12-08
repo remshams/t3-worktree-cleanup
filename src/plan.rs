@@ -1,7 +1,8 @@
 //! Groups threads by worktree and decides which worktrees may be deleted.
 
 use crate::git;
-use crate::store::{ThreadRow, WorktreeFolder};
+use crate::store::{ProjectRow, ThreadRow, WorktreeFolder};
+use anyhow::Context;
 use jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +12,18 @@ use std::path::{Path, PathBuf};
 pub struct Selection {
     pub older_than: SignedDuration,
     pub projects: Vec<String>,
+    /// Repositories besides T3's projects whose linked worktrees the plan covers.
+    pub repositories: Vec<PathBuf>,
+}
+
+/// How the plan found a worktree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    /// T3 threads use it, or it's an orphan in T3's worktrees directory.
+    T3,
+    /// Only `git worktree list` knows it, so git's own records give its activity.
+    Git,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -38,9 +51,11 @@ pub struct Thread {
 #[serde(rename_all = "camelCase")]
 pub struct Worktree {
     pub path: PathBuf,
+    pub origin: Origin,
     pub project: String,
     /// T3's project root. For an orphaned worktree, the main repository its
-    /// `.git` file names when that still exists.
+    /// `.git` file names when that still exists. For a worktree only git
+    /// knows, its main worktree.
     pub project_root: PathBuf,
     pub status: Status,
     pub reasons: Vec<String>,
@@ -48,6 +63,9 @@ pub struct Worktree {
     pub qualified_by: Option<String>,
     /// The worktree's `.git` file points to git metadata that no longer exists.
     pub orphaned: bool,
+    /// The lock reason of a locked worktree, empty when none was given.
+    #[serde(skip)]
+    pub locked: Option<String>,
     /// False when the safety checks failed, so `--force` can't override the skip.
     #[serde(skip)]
     pub forceable: bool,
@@ -83,16 +101,24 @@ pub struct Plan {
 
 impl Plan {
     /// Evaluates the worktrees of `threads`, plus orphaned `folders` from T3's
-    /// worktrees directory that no thread uses.
+    /// worktrees directory that no thread uses, plus the linked worktrees of
+    /// `projects` and the selected repositories that no thread uses. Fails
+    /// when a selected repository can't be listed.
     pub fn build(
         threads: Vec<ThreadRow>,
         folders: Vec<WorktreeFolder>,
+        projects: &[ProjectRow],
         selection: &Selection,
         now: Timestamp,
-    ) -> Plan {
+    ) -> anyhow::Result<Plan> {
         let cutoff = now - selection.older_than;
+        let listed = linked_worktrees(projects, &selection.repositories)?;
         let t3_folders: BTreeSet<PathBuf> = folders.iter().map(|f| canonical(&f.path)).collect();
         let unused = unused_orphans(&threads, folders);
+        let used: BTreeSet<PathBuf> = threads
+            .iter()
+            .map(|t| canonical(&t.worktree_path))
+            .collect();
         let mut groups: BTreeMap<PathBuf, Vec<ThreadRow>> = BTreeMap::new();
         for thread in threads {
             groups
@@ -123,8 +149,18 @@ impl Plan {
                     .into_iter()
                     .filter(|w| selected(&w.project, "", &w.project_root)),
             )
+            .chain(
+                listed
+                    .iter()
+                    .filter(|(path, _)| !used.contains(*path) && path.is_dir())
+                    .filter(|(_, w)| selected(&w.project, &w.project_id, &w.repository))
+                    .map(|(path, w)| from_git(path, w)),
+            )
             .collect();
         for worktree in &mut worktrees {
+            if let Some(listed) = listed.get(&canonical(&worktree.path)) {
+                worktree.locked = listed.locked.clone();
+            }
             // Only folders in T3's worktrees directory count as orphans, so a
             // stale checkout elsewhere is never deleted with `remove_dir_all`.
             worktree.orphaned &= t3_folders.contains(&canonical(&worktree.path));
@@ -155,7 +191,7 @@ impl Plan {
             .filter(|worktree| worktree.status == Status::Candidate)
             .map(|worktree| worktree.size_bytes)
             .sum();
-        Plan {
+        Ok(Plan {
             cutoff,
             candidates,
             candidate_bytes,
@@ -163,7 +199,7 @@ impl Plan {
             recent,
             fetch_failures,
             worktrees,
-        }
+        })
     }
 
     /// The plan as printed by `plan`: recent worktrees are only counted.
@@ -205,6 +241,81 @@ fn fetch(repositories: &BTreeSet<PathBuf>) -> Vec<FetchFailure> {
             })
             .collect()
     })
+}
+
+/// A linked worktree that git lists, with the repository and project it
+/// belongs to.
+struct ListedWorktree {
+    locked: Option<String>,
+    /// The main worktree, or the bare repository.
+    repository: PathBuf,
+    project: String,
+    project_id: String,
+}
+
+/// The linked worktrees of the T3 projects' repositories and of
+/// `repositories`, by canonical path. Project roots that aren't git
+/// repositories are skipped; for `repositories` that's an error.
+fn linked_worktrees(
+    projects: &[ProjectRow],
+    repositories: &[PathBuf],
+) -> anyhow::Result<BTreeMap<PathBuf, ListedWorktree>> {
+    let mut listed = BTreeMap::new();
+    for project in projects {
+        if let Ok(listing) = git::list_worktrees(&project.root) {
+            add_listing(&mut listed, listing, Some(project));
+        }
+    }
+    for repository in repositories {
+        let listing = git::list_worktrees(repository).with_context(|| {
+            format!(
+                "cannot list the worktrees of --repo {}",
+                repository.display()
+            )
+        })?;
+        add_listing(&mut listed, listing, None);
+    }
+    Ok(listed)
+}
+
+/// Adds the worktrees of one repository. Without a T3 project, the main
+/// worktree's folder name is the project.
+fn add_listing(
+    listed: &mut BTreeMap<PathBuf, ListedWorktree>,
+    (main, linked): (PathBuf, Vec<git::LinkedWorktree>),
+    project: Option<&ProjectRow>,
+) {
+    let repository = canonical(&main);
+    let (title, id) = project.map_or_else(
+        || (folder_name(&repository), String::new()),
+        |p| (p.title.clone(), p.id.clone()),
+    );
+    for worktree in linked {
+        listed
+            .entry(canonical(&worktree.path))
+            .or_insert_with(|| ListedWorktree {
+                locked: worktree.locked,
+                repository: repository.clone(),
+                project: title.clone(),
+                project_id: id.clone(),
+            });
+    }
+}
+
+fn folder_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// A worktree no thread uses. Its activity comes from git's records.
+fn from_git(path: &Path, listed: &ListedWorktree) -> Worktree {
+    let mut worktree = from_threads(path.to_path_buf(), Vec::new());
+    worktree.origin = Origin::Git;
+    worktree.project = listed.project.clone();
+    worktree.project_root = listed.repository.clone();
+    worktree.last_activity_at = git::last_activity(path);
+    worktree
 }
 
 fn canonical(path: &Path) -> PathBuf {
@@ -273,12 +384,14 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
         .unwrap_or_default();
     let orphaned = is_orphaned(&path);
     Worktree {
+        origin: Origin::T3,
         project,
         project_root,
         status: Status::Recent,
         reasons: Vec::new(),
         qualified_by: None,
         orphaned,
+        locked: None,
         forceable: false,
         last_activity_at,
         size_bytes: 0,
@@ -306,7 +419,9 @@ enum Verdict {
 
 fn evaluate(worktree: &mut Worktree) {
     worktree.size_bytes = dir_size(&worktree.path);
-    let verdict = if worktree.orphaned {
+    let verdict = if let Some(reason) = &worktree.locked {
+        Err(anyhow::anyhow!(locked(reason)))
+    } else if worktree.orphaned {
         orphan_verdict(worktree)
     } else {
         worktree.branch = git::current_branch(&worktree.path).ok().flatten();
@@ -315,6 +430,7 @@ fn evaluate(worktree: &mut Worktree) {
             .as_deref()
             .is_some_and(|branch| !is_protected(&worktree.project_root, &worktree.path, branch));
         commit_verdict(&worktree.path, worktree.branch.as_deref())
+            .and_then(|verdict| local_changes_verdict(worktree, verdict))
     };
     (worktree.status, worktree.forceable) = match verdict {
         Ok(Verdict::Safe(check)) => {
@@ -330,6 +446,35 @@ fn evaluate(worktree: &mut Worktree) {
             (Status::Skipped, false)
         }
     };
+}
+
+/// A locked worktree is kept even with `--force`, as `git worktree remove` does.
+fn locked(reason: &str) -> String {
+    if reason.is_empty() {
+        "locked".into()
+    } else {
+        format!("locked: {reason}")
+    }
+}
+
+/// Someone may edit a worktree without T3 threads by hand, so its uncommitted
+/// and untracked files keep it unless forced. T3's worktrees lose them.
+fn local_changes_verdict(worktree: &Worktree, verdict: Verdict) -> anyhow::Result<Verdict> {
+    if worktree.origin == Origin::T3 {
+        return Ok(verdict);
+    }
+    let changes = git::local_changes(&worktree.path)?;
+    if changes == 0 {
+        return Ok(verdict);
+    }
+    let reason = format!(
+        "{} with uncommitted or untracked changes",
+        count(changes, "file")
+    );
+    Ok(Verdict::Unsafe(match verdict {
+        Verdict::Safe(_) => reason,
+        Verdict::Unsafe(commits) => format!("{commits}; {reason}"),
+    }))
 }
 
 /// Whether HEAD's commits exist outside the worktree: on a remote branch, or
@@ -440,9 +585,13 @@ fn merge_check(
     Ok(merged.then_some("subject match"))
 }
 
-fn commits(count: usize) -> String {
-    let noun = if count == 1 { "commit" } else { "commits" };
-    format!("{count} {noun}")
+fn commits(n: usize) -> String {
+    count(n, "commit")
+}
+
+fn count(n: usize, noun: &str) -> String {
+    let plural = if n == 1 { "" } else { "s" };
+    format!("{n} {noun}{plural}")
 }
 
 /// Unknown files listed by name, up to this many.
@@ -535,9 +684,10 @@ mod tests {
         let selection = Selection {
             older_than: SignedDuration::from_hours(96),
             projects: Vec::new(),
+            repositories: Vec::new(),
         };
 
-        let plan = Plan::build(vec![thread], Vec::new(), &selection, now);
+        let plan = Plan::build(vec![thread], Vec::new(), &[], &selection, now).unwrap();
 
         assert_eq!(plan.recent, 0);
     }

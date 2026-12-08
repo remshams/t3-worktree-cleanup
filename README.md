@@ -36,21 +36,25 @@ any path failed and 2 if the tool could not run.
 - **Local changes**: uncommitted, untracked and ignored files don't block
   deletion and are deleted with the worktree. That includes nested git
   repositories and submodules, with any commits in them that no remote has.
-- **Fetch**: both commands run `git fetch --prune` once per repository first.
-  When a fetch fails, for example offline, the checks use the local refs and the
+- **Fetch**: both commands first run `git fetch --all --prune` once for each
+  repository that has inactive, non-orphaned worktrees in the selection. Other
+  repositories aren't fetched. When a fetch fails, for example offline, the checks use the local refs and the
   output lists the failure in `fetchFailures` (`plan`) or `fetchError` (`apply`).
 - **Merged work**: a worktree's commits are safe when a remote branch has them,
-  when `git cherry` finds every patch on `origin/<default>` (rebase merge), or
+  when every commit's patch, whitespace included, is on `origin/<default>`
+  (rebase merge, like `git cherry`), or
   when merging HEAD into `origin/<default>` leaves its tree unchanged (squash
   merge). The default branch comes from `origin/HEAD`, then `origin/main` or
-  `origin/master`. `qualifiedBy` names the check that passed.
+  `origin/master`. `qualifiedBy` names the check that passed. In a shallow
+  clone without a merge base the check fails.
 - **Orphaned worktrees**: folders under `<base>/worktrees` whose `.git` file
   points to git metadata that no longer exists, also when no thread uses them.
   The tool hashes every file git wouldn't ignore and looks it up in the main
   repository without writing objects. If every file is there, the orphan is a
   candidate. Otherwise it is skipped with the unknown files listed. Without
   the main repository it is skipped as undecided. Deleting one removes the
-  folder and runs `git worktree prune`.
+  folder and, if the main repository still exists, runs `git worktree prune`
+  there.
 - **Skipped**: worktrees with commits that are neither on a remote branch nor
   merged, and orphans with unknown files or no repository. `apply --force`
   deletes them anyway, but not worktrees whose git checks failed.

@@ -341,36 +341,40 @@ fn commit_verdict(path: &Path, branch: Option<&str>) -> anyhow::Result<Verdict> 
     if unpushed == 0 {
         return Ok(Verdict::Safe("all commits are on a remote branch".into()));
     }
-    let Some(upstream) = Upstream::find(path)? else {
+    let Some(default_branch) = DefaultBranch::find(path)? else {
         return Ok(Verdict::Unsafe(format!(
             "{} not on any remote",
             commits(unpushed)
         )));
     };
-    if git::shallow_without_merge_base(path, &upstream.reference)? {
+    if git::shallow_without_merge_base(path, &default_branch.reference)? {
         anyhow::bail!(
             "shallow clone without a merge base with {}, so merges can't be checked",
-            upstream.name
+            default_branch.name
         );
     }
-    if let Some(check) = merge_check(path, branch, &upstream.reference)? {
-        return Ok(Verdict::Safe(upstream.merged_by(check)));
+    if let Some(check) = merge_check(path, branch, &default_branch.reference)? {
+        return Ok(Verdict::Safe(default_branch.merged_by(check)));
     }
-    Ok(Verdict::Unsafe(if upstream.local {
-        let missing = git::missing_commits(path, &upstream.reference)?;
-        format!("{} not merged into {}", commits(missing), upstream.label())
+    Ok(Verdict::Unsafe(if default_branch.local {
+        let missing = git::missing_commits(path, &default_branch.reference)?;
+        format!(
+            "{} not merged into {}",
+            commits(missing),
+            default_branch.label()
+        )
     } else {
         format!(
             "{} not on any remote and not merged into {}",
             commits(unpushed),
-            upstream.name
+            default_branch.name
         )
     }))
 }
 
-/// The branch that merged work lands in: `origin/<default>`, or the local
+/// The default branch that merged work lands in: `origin/<default>`, or the local
 /// default branch when the repository has no remote.
-struct Upstream {
+struct DefaultBranch {
     /// The full ref name, so a local branch called `origin/<branch>` can't
     /// shadow the remote one.
     reference: String,
@@ -378,16 +382,16 @@ struct Upstream {
     local: bool,
 }
 
-impl Upstream {
-    fn find(path: &Path) -> anyhow::Result<Option<Upstream>> {
+impl DefaultBranch {
+    fn find(path: &Path) -> anyhow::Result<Option<DefaultBranch>> {
         if git::has_remote(path)? {
-            return Ok(git::default_branch(path).map(|branch| Upstream {
+            return Ok(git::default_branch(path).map(|branch| DefaultBranch {
                 reference: format!("refs/remotes/origin/{branch}"),
                 name: format!("origin/{branch}"),
                 local: false,
             }));
         }
-        Ok(git::local_default_branch(path).map(|branch| Upstream {
+        Ok(git::local_default_branch(path).map(|branch| DefaultBranch {
             reference: format!("refs/heads/{branch}"),
             name: branch,
             local: true,

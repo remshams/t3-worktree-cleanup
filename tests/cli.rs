@@ -602,6 +602,38 @@ fn a_worktree_holding_a_locked_worktree_is_never_deleted() {
 }
 
 #[test]
+fn a_git_worktree_is_kept_while_another_worktree_is_inside_it() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    std::fs::write(root.join(".git/info/exclude"), "nested/\n").unwrap();
+    let parent = manual_worktree(&root, &fixture.dir.path().join("parent"));
+    age_git_records(&parent);
+    let child = manual_worktree(&root, &parent.join("nested/child"));
+    let used = fixture.worktree("used");
+    fixture.thread("t1", &used, OLD);
+    manual_worktree(&root, &used.join("nested/inside-used"));
+
+    let (_, outcomes) = fixture.run(&["apply", "--older-than", "1d", "--force"]);
+    let survived = child.exists();
+    let reason = format!(
+        "contains the worktree {}",
+        child.canonicalize().unwrap().display()
+    );
+    std::fs::remove_dir_all(&child).unwrap();
+    let (_, plan) = fixture.run(&["plan", "--older-than", "1d"]);
+
+    assert!(survived);
+    let kept = Fixture::entry(&outcomes, &parent);
+    assert_eq!(kept["status"], "skipped");
+    assert_eq!(kept["reasons"], serde_json::json!([reason]));
+    assert_eq!(Fixture::entry(&outcomes, &used)["status"], "deleted");
+    assert_eq!(
+        Fixture::entry(&plan["worktrees"], &parent)["status"],
+        "candidate"
+    );
+}
+
+#[test]
 fn missing_database_is_an_error() {
     let dir = TempDir::new().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_t3-worktree-cleanup"))

@@ -22,13 +22,23 @@ run it there, for example over SSH.
 
 ```sh
 t3-worktree-cleanup plan [--older-than 4d] [--project <title|id|root>]... [--base-dir ~/.t3]
-t3-worktree-cleanup apply [same options] [--force] <worktree path>...
+t3-worktree-cleanup apply [same options] [--force] [<worktree path>...]
 ```
 
 `plan` prints JSON with candidates and skipped worktrees, their threads, last
-activity, size and branch. `apply` re-evaluates the same rule, deletes only the
-given paths that still qualify, and prints one result per path. It exits 1 if
-any path failed and 2 if the tool could not run.
+activity, size and branch. `apply` re-evaluates the same rule and prints one
+result per worktree. It exits 1 if any worktree failed and 2 if the tool could
+not run.
+
+| Command | Deletes |
+| --- | --- |
+| `apply <paths>` | The given paths that still qualify |
+| `apply --force <paths>` | The given paths, also when skipped |
+| `apply` | Every candidate older than the cutoff; skipped ones are reported |
+| `apply --force` | Every worktree older than the cutoff, including skipped and orphaned ones |
+
+`--older-than`, `--project` and `--base-dir` select the worktrees as for `plan`.
+Recent worktrees are never deleted, not even with `--force`.
 
 - **Activity** uses T3's own clock: thread creation, the latest user message and
   the latest run request, start or completion. Renaming, settling or opening a
@@ -75,7 +85,9 @@ any path failed and 2 if the tool could not run.
   there.
 - **Skipped**: worktrees with commits that are neither on a remote branch nor
   merged, and orphans with unknown files or no repository. `apply --force`
-  deletes them anyway, but not worktrees whose git checks failed.
+  deletes them anyway, but not worktrees whose git checks failed. The checks
+  and the fetch still run, and each forced deletion keeps its `reasons`, such
+  as `3 commits not on any remote`, in the result.
 - **Branches**: the worktree's checked-out branch is deleted locally, except
   `main`, `master` and the repository's remote or local default branch. `apply`
   reports the branch's last commit; `git branch <name> <sha>` restores it until

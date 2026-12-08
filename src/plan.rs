@@ -124,8 +124,7 @@ impl Plan {
             )
             .collect();
         for worktree in worktrees.iter_mut().filter(|w| w.orphaned) {
-            let project_root = std::mem::take(&mut worktree.project_root);
-            worktree.project_root = orphan_repository(&worktree.path, project_root);
+            worktree.project_root = orphan_repository(&worktree.path, &worktree.project_root);
         }
         let repositories: BTreeSet<PathBuf> = worktrees
             .iter()
@@ -242,10 +241,10 @@ fn unused_orphans(threads: &[ThreadRow], folders: Vec<WorktreeFolder>) -> Vec<Wo
 
 /// The main repository of an orphaned worktree: the one its `.git` file names,
 /// else `project_root`. Neither may exist any more.
-fn orphan_repository(orphan: &Path, project_root: PathBuf) -> PathBuf {
+fn orphan_repository(orphan: &Path, project_root: &Path) -> PathBuf {
     match git::main_repository(orphan) {
-        Some(named) if git::is_repository(&named) || !git::is_repository(&project_root) => named,
-        _ => project_root,
+        Some(named) if git::is_repository(&named) || !git::is_repository(project_root) => named,
+        _ => project_root.to_path_buf(),
     }
 }
 

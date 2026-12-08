@@ -1,6 +1,8 @@
-//! Groups threads by worktree and decides which worktrees may be deleted.
+//! Builds the cleanup plan: groups threads by worktree, adds the worktrees git
+//! lists and orphaned folders, and assesses each inactive one with the rule.
 
 use crate::git;
+use crate::rule::{self, Verdict};
 use crate::store::{ProjectRow, ThreadRow, WorktreeFolder};
 use anyhow::Context;
 use jiff::{SignedDuration, Timestamp};
@@ -440,27 +442,21 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
     }
 }
 
-/// Whether deleting a worktree loses work: `Safe` with the check that showed
-/// it doesn't, or `Unsafe` with the reason it would.
-enum Verdict {
-    Safe(String),
-    Unsafe(String),
-}
-
 fn evaluate(worktree: &mut Worktree) {
     worktree.size_bytes = dir_size(&worktree.path);
-    let verdict = if let Some(reason) = &worktree.kept {
-        Err(anyhow::anyhow!(reason.clone()))
-    } else if worktree.orphaned {
-        orphan_verdict(worktree)
-    } else {
-        worktree.branch = git::current_branch(&worktree.path).ok().flatten();
-        worktree.delete_branch = worktree
-            .branch
-            .as_deref()
-            .is_some_and(|branch| !is_protected(&worktree.repository, &worktree.path, branch));
-        commit_verdict(&worktree.path, worktree.branch.as_deref())
-            .and_then(|verdict| local_changes_verdict(worktree, verdict))
+    let verdict = match &worktree.kept {
+        Some(reason) => Err(anyhow::anyhow!(reason.clone())),
+        None => {
+            let inspection = rule::inspect(
+                &worktree.path,
+                &worktree.repository,
+                worktree.orphaned,
+                worktree.origin == Origin::T3,
+            );
+            worktree.branch = inspection.branch;
+            worktree.delete_branch = inspection.delete_branch;
+            inspection.verdict
+        }
     };
     (worktree.status, worktree.forceable) = match verdict {
         Ok(Verdict::Safe(check)) => {
@@ -506,187 +502,6 @@ fn keep_reason(
         })
 }
 
-/// Someone may edit a worktree without T3 threads by hand, so its uncommitted
-/// and untracked files keep it unless forced. T3's worktrees lose them.
-fn local_changes_verdict(worktree: &Worktree, verdict: Verdict) -> anyhow::Result<Verdict> {
-    if worktree.origin == Origin::T3 {
-        return Ok(verdict);
-    }
-    let changes = git::local_changes(&worktree.path)?;
-    if changes == 0 {
-        return Ok(verdict);
-    }
-    let reason = format!(
-        "{} with uncommitted or untracked changes",
-        count(changes, "file")
-    );
-    Ok(Verdict::Unsafe(match verdict {
-        Verdict::Safe(_) => reason,
-        Verdict::Unsafe(commits) => format!("{commits}; {reason}"),
-    }))
-}
-
-/// Whether HEAD's commits exist outside the worktree: on a remote branch, or
-/// merged into the default branch by a rebase or squash merge, or by commits
-/// with the same subjects. Without a remote, the local default branch stands in
-/// for the remote one. Uncommitted, untracked and ignored files don't count.
-fn commit_verdict(path: &Path, branch: Option<&str>) -> anyhow::Result<Verdict> {
-    let unpushed = git::unpushed_commits(path)?;
-    if unpushed == 0 {
-        return Ok(Verdict::Safe("all commits are on a remote branch".into()));
-    }
-    let Some(default_branch) = DefaultBranch::find(path)? else {
-        return Ok(Verdict::Unsafe(format!(
-            "{} not on any remote",
-            count(unpushed, "commit")
-        )));
-    };
-    if git::shallow_without_merge_base(path, &default_branch.reference)? {
-        anyhow::bail!(
-            "shallow clone without a merge base with {}, so merges can't be checked",
-            default_branch.name
-        );
-    }
-    if let Some(check) = merge_check(path, branch, &default_branch.reference)? {
-        return Ok(Verdict::Safe(default_branch.merged_by(check)));
-    }
-    Ok(Verdict::Unsafe(if default_branch.local {
-        let missing = git::missing_commits(path, &default_branch.reference)?;
-        format!(
-            "{} not merged into {}",
-            count(missing, "commit"),
-            default_branch.label()
-        )
-    } else {
-        format!(
-            "{} not on any remote and not merged into {}",
-            count(unpushed, "commit"),
-            default_branch.name
-        )
-    }))
-}
-
-/// The default branch that merged work lands in: `origin/<default>`, or the local
-/// default branch when the repository has no remote.
-struct DefaultBranch {
-    /// The full ref name, so a local branch called `origin/<branch>` can't
-    /// shadow the remote one.
-    reference: String,
-    name: String,
-    local: bool,
-}
-
-impl DefaultBranch {
-    fn find(path: &Path) -> anyhow::Result<Option<DefaultBranch>> {
-        if git::has_remote(path)? {
-            return Ok(git::default_branch(path).map(|branch| DefaultBranch {
-                reference: format!("refs/remotes/origin/{branch}"),
-                name: format!("origin/{branch}"),
-                local: false,
-            }));
-        }
-        Ok(git::local_default_branch(path).map(|branch| DefaultBranch {
-            reference: format!("refs/heads/{branch}"),
-            name: branch,
-            local: true,
-        }))
-    }
-
-    fn label(&self) -> String {
-        if self.local {
-            format!("{} (local, no remote)", self.name)
-        } else {
-            self.name.clone()
-        }
-    }
-
-    fn merged_by(&self, check: &str) -> String {
-        if self.local {
-            format!("merged into {} (local, no remote; {check})", self.name)
-        } else {
-            format!("merged into {} ({check})", self.name)
-        }
-    }
-}
-
-/// The first merge check that shows HEAD's commits are in `upstream`. The
-/// subject match covers commits a rebase changed before they were merged. A
-/// named branch also needs its remote branch merged into `upstream`, so
-/// without a remote only a detached HEAD can pass it.
-fn merge_check(
-    path: &Path,
-    branch: Option<&str>,
-    upstream: &str,
-) -> anyhow::Result<Option<&'static str>> {
-    let unmatched = git::unmatched_commits(path, upstream)?;
-    if unmatched.is_empty() {
-        return Ok(Some("patch check"));
-    }
-    if git::tree_merged(path, upstream)? {
-        return Ok(Some("tree check"));
-    }
-    // A named branch matches against its merged remote branch, so an unpushed
-    // commit can't match an unrelated one on the default branch.
-    let merged = match branch {
-        Some(branch) => git::branch_subjects_merged(path, branch, upstream, &unmatched)?,
-        None => git::subjects_merged(path, upstream, &unmatched)?,
-    };
-    Ok(merged.then_some("subject match"))
-}
-
-fn count(n: usize, noun: &str) -> String {
-    let plural = if n == 1 { "" } else { "s" };
-    format!("{n} {noun}{plural}")
-}
-
-/// Unknown files listed by name, up to this many.
-const LISTED_FILES: usize = 5;
-
-/// Whether the main repository has the content of every file in an orphaned
-/// worktree.
-fn orphan_verdict(worktree: &Worktree) -> anyhow::Result<Verdict> {
-    let root = &worktree.repository;
-    if !git::is_repository(root) {
-        return Ok(Verdict::Unsafe(
-            "undecided: orphaned worktree whose main repository no longer exists".into(),
-        ));
-    }
-    let (total, unknown) = git::unknown_files(&root.join(".git"), &worktree.path)?;
-    if unknown.is_empty() {
-        return Ok(Verdict::Safe(format!(
-            "orphaned worktree; every file exists in {}",
-            root.display()
-        )));
-    }
-    Ok(Verdict::Unsafe(format!(
-        "orphaned worktree; {} of {total} files not in {}: {}",
-        unknown.len(),
-        root.display(),
-        list_files(&unknown)
-    )))
-}
-
-/// The first `LISTED_FILES` paths and how many more there are.
-fn list_files(paths: &[String]) -> String {
-    let mut listed = paths[..paths.len().min(LISTED_FILES)].join(", ");
-    if paths.len() > LISTED_FILES {
-        listed += &format!(" and {} more", paths.len() - LISTED_FILES);
-    }
-    listed
-}
-
-/// Whether `branch` must survive deletion. The local default branch counts as
-/// the main checkout or the worktree resolves it, since a per-worktree
-/// `init.defaultBranch` can differ between them.
-fn is_protected(repo: &Path, worktree: &Path, branch: &str) -> bool {
-    // `origin/HEAD` protects its branch even when `origin` no longer has it.
-    ["main", "master"].contains(&branch)
-        || git::remote_head(repo).as_deref() == Some(branch)
-        || [repo, worktree]
-            .iter()
-            .any(|dir| git::local_default_branch(dir).as_deref() == Some(branch))
-}
-
 fn dir_size(path: &Path) -> u64 {
     let Ok(entries) = fs::read_dir(path) else {
         return 0;
@@ -703,14 +518,6 @@ fn dir_size(path: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn lists_up_to_five_files_and_counts_the_rest() {
-        let paths = |n: usize| (1..=n).map(|i| format!("f{i}")).collect::<Vec<_>>();
-
-        assert_eq!(list_files(&paths(5)), "f1, f2, f3, f4, f5");
-        assert_eq!(list_files(&paths(6)), "f1, f2, f3, f4, f5 and 1 more");
-    }
 
     #[test]
     fn activity_exactly_at_the_cutoff_is_inactive() {

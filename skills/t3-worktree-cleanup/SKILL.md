@@ -94,8 +94,8 @@ including skipped and orphaned ones, losing their unmerged commits and unknown
 files; only worktrees whose git checks failed and recent ones stay. Use it only
 when the user explicitly asks to delete everything older than the cutoff.
 Write confirmed paths out literally. Never build the list with a shell variable
-or filter that can come out empty: `apply --force` with an empty list deletes
-everything older than the cutoff.
+or filter that can come out empty: `apply` with an empty list deletes every
+candidate, and `apply --force` everything older than the cutoff.
 
 Without paths, `apply` builds a fresh plan, so a worktree that became inactive
 after the preview is included. Tell the user before running it. If the

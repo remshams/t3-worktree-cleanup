@@ -39,6 +39,8 @@ pub struct Thread {
 pub struct Worktree {
     pub path: PathBuf,
     pub project: String,
+    /// T3's project root. For an orphaned worktree, the main repository its
+    /// `.git` file names when that still exists.
     pub project_root: PathBuf,
     pub status: Status,
     pub reasons: Vec<String>,
@@ -121,6 +123,10 @@ impl Plan {
                     .filter(|w| selected(&w.project, "", &w.project_root)),
             )
             .collect();
+        for worktree in worktrees.iter_mut().filter(|w| w.orphaned) {
+            let project_root = std::mem::take(&mut worktree.project_root);
+            worktree.project_root = orphan_repository(&worktree.path, project_root);
+        }
         let repositories: BTreeSet<PathBuf> = worktrees
             .iter()
             .filter(|w| !w.orphaned && w.last_activity_at <= cutoff)
@@ -224,7 +230,7 @@ fn unused_orphans(threads: &[ThreadRow], folders: Vec<WorktreeFolder>) -> Vec<Wo
             let modified = fs::metadata(&folder.path).and_then(|meta| meta.modified());
             let mut worktree = from_threads(canonical(&folder.path), Vec::new());
             worktree.project = project;
-            worktree.project_root = orphan_repository(&worktree.path, project_root);
+            worktree.project_root = project_root;
             worktree.last_activity_at = modified
                 .ok()
                 .and_then(|time| Timestamp::try_from(time).ok())
@@ -250,14 +256,11 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
         .map(|thread| thread.activity_at)
         .max()
         .unwrap_or_default();
-    let (project, mut project_root) = threads
+    let (project, project_root) = threads
         .first()
         .map(|t| (t.project_title.clone(), t.project_root.clone()))
         .unwrap_or_default();
     let orphaned = is_orphaned(&path);
-    if orphaned {
-        project_root = orphan_repository(&path, project_root);
-    }
     Worktree {
         project,
         project_root,

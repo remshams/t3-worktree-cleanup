@@ -31,8 +31,16 @@ The output is JSON:
 
 `qualifiedBy` says why a candidate loses no commits: `all commits are on a
 remote branch`, `merged into origin/<default> (patch check)` for rebase merges,
-`(tree check)` for squash merges, or, for an orphan, that every file exists in
-the main repository. An orphaned worktree (`orphaned: true`) is a folder whose
+`(tree check)` for squash merges, `(subject match)` when the default branch has
+a commit with the same subject and author email for each remaining commit, or,
+for an orphan, that every file exists in the main repository. In a repository
+without a remote, the checks run against the local default branch and read, for
+example, `merged into main (local, no remote; patch check)`.
+
+The subject match is weaker evidence than the other checks. An unrelated
+upstream commit with the same subject and author also matches, so the changes
+may never have landed. A named branch also needs a merged `origin/<branch>`; a
+detached HEAD doesn't. An orphaned worktree (`orphaned: true`) is a folder whose
 git metadata is gone. It may have no threads.
 
 ## 2. Show the user
@@ -54,7 +62,9 @@ Tell the user that:
   (`undecided`). `--force` would delete them, unless the reason is a failed
   git check, which `--force` can't override;
 - if `fetchFailures` isn't empty, the merge checks for those repositories used
-  stale refs.
+  stale refs;
+- candidates qualified by `subject match` rest on matching commit subjects and
+  authors, not patches. List them separately so the user can check them.
 
 Ask which worktrees to delete. Never pass `--force` unless the user explicitly
 asks to delete a skipped worktree. For an undecided orphan, show its size and

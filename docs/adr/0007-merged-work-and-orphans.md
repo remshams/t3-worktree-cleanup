@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Partially superseded by [ADR 0008](0008-local-upstream-and-subject-match.md); all other decisions
+remain accepted.
 
 ## Date
 

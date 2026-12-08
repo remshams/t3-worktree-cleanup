@@ -163,8 +163,11 @@ impl Plan {
                     .map(|(path, w)| from_git(path, w, now)),
             )
             .collect();
-        // A project root or `--repo` path may itself be a linked worktree.
-        worktrees.retain(|worktree| !roots.contains(&canonical(&worktree.path)));
+        // A project root or `--repo` path may be, or sit inside, a linked worktree.
+        worktrees.retain(|worktree| {
+            let path = canonical(&worktree.path);
+            !roots.iter().any(|root| root.starts_with(&path))
+        });
         for worktree in &mut worktrees {
             if let Some(listed) = listed.get(&canonical(&worktree.path)) {
                 worktree.locked = listed.locked.clone();

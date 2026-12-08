@@ -18,7 +18,7 @@ cargo install --locked --git https://github.com/remshams/t3-worktree-cleanup
 ```
 
 Install it on every machine that runs a T3 server. To clean another machine,
-run it there, for example over SSH.
+run it there, for example over SSH. It needs git 2.36 or newer.
 
 ## Usage
 
@@ -37,7 +37,7 @@ not run.
 | `apply <paths>` | The given paths that still qualify |
 | `apply --force <paths>` | The given paths, also when skipped |
 | `apply` | Every candidate older than the cutoff; skipped ones are reported |
-| `apply --force` | Every worktree older than the cutoff, including skipped and orphaned ones |
+| `apply --force` | Every worktree older than the cutoff, including skipped and orphaned ones, except locked ones |
 
 `--older-than`, `--project`, `--repo` and `--base-dir` select the worktrees as for `plan`.
 Recent worktrees are never deleted, not even with `--force`.
@@ -51,7 +51,9 @@ Recent worktrees are never deleted, not even with `--force`.
   `--repo` repository, `project` is the main worktree's folder name. Their
   activity is the newest of their HEAD reflog and index modification times and
   HEAD's commit date. Uncommitted and untracked files keep them unless
-  `--force` is given; ignored files don't. The main worktree is never deleted.
+  `--force` is given; ignored files don't. The main worktree, a T3 project root
+  and a `--repo` path are never deleted, even when they are linked worktrees.
+  When git's records can't be read, the worktree counts as active.
   Directories aren't scanned for repositories.
 - **Locked worktrees** (`git worktree lock`) are always skipped, even with
   `--force`.
@@ -59,7 +61,7 @@ Recent worktrees are never deleted, not even with `--force`.
   don't block deletion and are deleted with the worktree. That includes nested git
   repositories and submodules, with any commits in them that no remote has.
 - **Fetch**: both commands first run `git fetch --all --prune` once for each
-  repository that has inactive, non-orphaned worktrees in the selection. Other
+  repository that has inactive, non-orphaned, unlocked worktrees in the selection. Other
   repositories aren't fetched. When a fetch fails, for example offline, the checks use the local refs and the
   output lists the failure in `fetchFailures` (`plan`) or `fetchError` (`apply`).
 - **Merged work**: a worktree's commits are safe when a remote branch has them,

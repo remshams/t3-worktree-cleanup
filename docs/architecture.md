@@ -43,12 +43,13 @@ flowchart TD
    Orphans without threads take their activity from the folder's modification
    time. `plan` then runs `git worktree list` in every project root that is a
    git repository and in each `--repo`; a `--repo` that can't be listed stops
-   the tool. Linked worktrees that no thread uses join with origin `git`. Their
-   activity is the newest of their HEAD reflog and index modification times and
-   HEAD's committer date. Worktrees with threads keep their thread activity and
+   the tool. Linked worktrees that no thread uses join with origin `git`,
+   except project roots and `--repo` paths. Their activity is the newest of
+   their HEAD reflog and index modification times and HEAD's committer date,
+   or now when none can be read. Worktrees with threads keep their thread activity and
    origin `t3`. A worktree is `recent` if it was active after the cutoff.
 3. `plan` runs `git fetch --all --prune` once per repository with inactive,
-   non-orphaned worktrees, in parallel. A failed fetch lands in `fetchFailures`
+   non-orphaned, unlocked worktrees, in parallel. A failed fetch lands in `fetchFailures`
    and the checks use local refs.
 4. An inactive worktree is a `candidate` when its commits are on a remote branch,
    or merged into `origin/<default>` by patch (`git patch-id --verbatim`, like

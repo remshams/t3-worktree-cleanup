@@ -2,8 +2,9 @@
 
 ## Status
 
-Partially superseded by [ADR 0007](0007-merged-work-and-orphans.md); all other
-decisions remain accepted.
+Partially superseded by [ADR 0007](0007-merged-work-and-orphans.md) and
+[ADR 0010](0010-worktrees-found-through-git.md); all other decisions remain
+accepted.
 
 ## Date
 

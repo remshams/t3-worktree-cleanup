@@ -251,10 +251,13 @@ fn unused_orphans(threads: &[ThreadRow], folders: Vec<WorktreeFolder>) -> Vec<Wo
 /// The main repository of an orphaned worktree: the one its `.git` file names,
 /// else `project_root`. Neither may exist any more.
 fn orphan_repository(orphan: &Path, project_root: &Path) -> PathBuf {
-    match git::main_repository(orphan) {
+    let repository = match git::main_repository(orphan) {
         Some(named) if git::is_repository(&named) || !git::is_repository(project_root) => named,
         _ => project_root.to_path_buf(),
-    }
+    };
+    // A relative `gitdir:` path goes through the orphan, which `apply` deletes
+    // before it prunes.
+    canonical(&repository)
 }
 
 /// A recent worktree; `evaluate` decides the status of inactive ones.
@@ -346,6 +349,11 @@ fn commit_verdict(path: &Path) -> anyhow::Result<Verdict> {
     let upstream = format!("origin/{branch}");
     // The full name, so a local branch called `origin/<branch>` can't shadow it.
     let reference = format!("refs/remotes/{upstream}");
+    if git::shallow_without_merge_base(path, &reference)? {
+        anyhow::bail!(
+            "shallow clone without a merge base with {upstream}, so merges can't be checked"
+        );
+    }
     if git::patch_merged(path, &reference)? {
         return Ok(Verdict::Safe(format!(
             "merged into {upstream} (patch check)"

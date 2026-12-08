@@ -4,7 +4,7 @@ use crate::git;
 use crate::store::ThreadRow;
 use jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -16,9 +16,10 @@ pub struct Selection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
-    /// Inactive, with no commits that only exist locally. Local changes are deleted.
+    /// Inactive, and its commits, or an orphan's files, exist elsewhere. Local
+    /// changes are deleted.
     Candidate,
-    /// Inactive, but deleting it would lose commits that no remote has.
+    /// Inactive, but deleting it may lose commits or files that exist nowhere else.
     Skipped,
     /// Active within the selected period.
     Recent,
@@ -41,6 +42,10 @@ pub struct Worktree {
     pub project_root: PathBuf,
     pub status: Status,
     pub reasons: Vec<String>,
+    /// Why a candidate loses no work, for example `merged into origin/main (patch check)`.
+    pub qualified_by: Option<String>,
+    /// The worktree's `.git` file points to git metadata that no longer exists.
+    pub orphaned: bool,
     /// False when the safety checks failed, so `--force` can't override the skip.
     #[serde(skip)]
     pub forceable: bool,
@@ -53,6 +58,14 @@ pub struct Worktree {
     pub threads: Vec<Thread>,
 }
 
+/// A repository whose `git fetch` failed, so its checks used the local refs.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchFailure {
+    pub repository: PathBuf,
+    pub error: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
@@ -61,13 +74,22 @@ pub struct Plan {
     pub candidate_bytes: u64,
     pub skipped: usize,
     pub recent: usize,
+    pub fetch_failures: Vec<FetchFailure>,
     /// Candidates and skipped worktrees, least recently active first.
     pub worktrees: Vec<Worktree>,
 }
 
 impl Plan {
-    pub fn build(threads: Vec<ThreadRow>, selection: &Selection, now: Timestamp) -> Plan {
+    /// Evaluates the worktrees of `threads`, plus orphaned `folders` from T3's
+    /// worktrees directory that no thread uses.
+    pub fn build(
+        threads: Vec<ThreadRow>,
+        folders: Vec<PathBuf>,
+        selection: &Selection,
+        now: Timestamp,
+    ) -> Plan {
         let cutoff = now - selection.older_than;
+        let unused = unused_orphans(&threads, folders);
         let mut groups: BTreeMap<PathBuf, Vec<ThreadRow>> = BTreeMap::new();
         for thread in threads {
             groups
@@ -75,20 +97,41 @@ impl Plan {
                 .or_default()
                 .push(thread);
         }
-        // Filter whole worktrees, so threads of other projects still count as activity.
-        if !selection.projects.is_empty() {
-            groups.retain(|_, threads| {
-                threads
+        let selected = |title: &str, id: &str, root: &Path| {
+            selection.projects.is_empty()
+                || selection
+                    .projects
                     .iter()
-                    .any(|thread| selection.projects.iter().any(|p| matches(p, thread)))
-            });
-        }
+                    .any(|project| matches(project, title, id, root))
+        };
+        // Filter whole worktrees, so threads of other projects still count as activity.
+        groups.retain(|_, threads| {
+            threads
+                .iter()
+                .any(|t| selected(&t.project_title, &t.project_id, &t.project_root))
+        });
         let mut worktrees: Vec<Worktree> = groups
             .into_iter()
             // Paths T3 or the user already removed stay in the database.
             .filter(|(path, _)| path.is_dir())
-            .map(|(path, threads)| evaluate(path, threads, cutoff))
+            .map(|(path, threads)| from_threads(path, threads))
+            .chain(
+                unused
+                    .into_iter()
+                    .filter(|w| selected(&w.project, "", &w.project_root)),
+            )
             .collect();
+        let repositories: BTreeSet<PathBuf> = worktrees
+            .iter()
+            .filter(|w| !w.orphaned && w.last_activity_at <= cutoff)
+            .map(|w| w.project_root.clone())
+            .collect();
+        let fetch_failures = fetch(&repositories);
+        for worktree in &mut worktrees {
+            if worktree.last_activity_at <= cutoff {
+                evaluate(worktree);
+            }
+        }
         worktrees.sort_by_key(|worktree| worktree.last_activity_at);
         let count = |status| worktrees.iter().filter(|w| w.status == status).count();
         let (candidates, skipped, recent) = (
@@ -107,6 +150,7 @@ impl Plan {
             candidate_bytes,
             skipped,
             recent,
+            fetch_failures,
             worktrees,
         }
     }
@@ -117,25 +161,118 @@ impl Plan {
             .retain(|worktree| worktree.status != Status::Recent);
         self
     }
+
+    /// The fetch error of `repository`, if its fetch failed.
+    pub fn fetch_error(&self, repository: &Path) -> Option<&str> {
+        self.fetch_failures
+            .iter()
+            .find(|failure| failure.repository == repository)
+            .map(|failure| failure.error.as_str())
+    }
 }
 
-fn matches(project: &str, thread: &ThreadRow) -> bool {
-    let root = fs::canonicalize(project).unwrap_or_else(|_| PathBuf::from(project));
-    project == thread.project_title || project == thread.project_id || root == thread.project_root
+fn matches(project: &str, title: &str, id: &str, root: &Path) -> bool {
+    let canonical = fs::canonicalize(project).unwrap_or_else(|_| PathBuf::from(project));
+    project == title || project == id || canonical == root
 }
 
-fn evaluate(path: PathBuf, threads: Vec<ThreadRow>, cutoff: Timestamp) -> Worktree {
+/// Fetches every repository in parallel and returns the failures.
+fn fetch(repositories: &BTreeSet<PathBuf>) -> Vec<FetchFailure> {
+    std::thread::scope(|scope| {
+        let fetches: Vec<_> = repositories
+            .iter()
+            .map(|repository| (repository, scope.spawn(|| git::fetch(repository))))
+            .collect();
+        fetches
+            .into_iter()
+            .filter_map(|(repository, fetch)| {
+                let error = fetch.join().expect("git fetch thread panicked").err()?;
+                Some(FetchFailure {
+                    repository: repository.clone(),
+                    error: format!("{error:#}"),
+                })
+            })
+            .collect()
+    })
+}
+
+fn is_orphaned(path: &Path) -> bool {
+    git::linked_git_dir(path).is_some_and(|git_dir| !git_dir.exists())
+}
+
+/// Orphaned worktree folders that no thread uses. They take their project from
+/// a thread whose worktree sits in the same project folder, and their activity
+/// from the folder's modification time.
+fn unused_orphans(threads: &[ThreadRow], folders: Vec<PathBuf>) -> Vec<Worktree> {
+    let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let used: BTreeSet<PathBuf> = threads
+        .iter()
+        .map(|t| canonical(&t.worktree_path))
+        .collect();
+    folders
+        .into_iter()
+        .map(|folder| canonical(&folder))
+        .filter(|folder| !used.contains(folder) && is_orphaned(folder))
+        .map(|path| {
+            let sibling = threads
+                .iter()
+                .find(|t| canonical(&t.worktree_path).parent() == path.parent());
+            let project = sibling.map_or_else(
+                || file_name(path.parent().unwrap_or(&path)),
+                |t| t.project_title.clone(),
+            );
+            let project_root = sibling.map_or_else(
+                || repository_root(&path).unwrap_or_default(),
+                |t| t.project_root.clone(),
+            );
+            let modified = fs::metadata(&path).and_then(|meta| meta.modified());
+            let last_activity_at = modified
+                .ok()
+                .and_then(|time| Timestamp::try_from(time).ok())
+                .unwrap_or_default();
+            let mut worktree = from_threads(path, Vec::new());
+            (worktree.project, worktree.project_root) = (project, project_root);
+            worktree.last_activity_at = last_activity_at;
+            worktree
+        })
+        .collect()
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The main repository an orphaned worktree's `.git` file names, derived from
+/// its `<repo>/.git/worktrees/<name>` path. The repository may no longer exist.
+fn repository_root(orphan: &Path) -> Option<PathBuf> {
+    let git_dir = git::linked_git_dir(orphan)?;
+    let worktrees = git_dir.parent()?;
+    let dot_git = worktrees.parent()?;
+    (worktrees.file_name()? == "worktrees" && dot_git.file_name()? == ".git")
+        .then(|| dot_git.parent().map(Path::to_path_buf))
+        .flatten()
+}
+
+/// A recent worktree; `evaluate` decides the status of inactive ones.
+fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
     let last_activity_at = threads
         .iter()
         .map(|thread| thread.activity_at)
         .max()
         .unwrap_or_default();
-    let first = &threads[0];
-    let mut worktree = Worktree {
-        project: first.project_title.clone(),
-        project_root: first.project_root.clone(),
+    let (project, project_root) = threads
+        .first()
+        .map(|t| (t.project_title.clone(), t.project_root.clone()))
+        .unwrap_or_default();
+    Worktree {
+        project,
+        project_root,
         status: Status::Recent,
         reasons: Vec::new(),
+        qualified_by: None,
+        orphaned: is_orphaned(&path),
         forceable: false,
         last_activity_at,
         size_bytes: 0,
@@ -151,38 +288,106 @@ fn evaluate(path: PathBuf, threads: Vec<ThreadRow>, cutoff: Timestamp) -> Worktr
             })
             .collect(),
         path,
-    };
-    if last_activity_at > cutoff {
-        return worktree;
     }
-    worktree.size_bytes = dir_size(&worktree.path);
-    (worktree.reasons, worktree.forceable) = match blocking_reasons(&worktree.path) {
-        Ok(reasons) => (reasons, true),
-        Err(error) => (vec![error.to_string()], false),
-    };
-    worktree.status = if worktree.reasons.is_empty() {
-        Status::Candidate
-    } else {
-        Status::Skipped
-    };
-    worktree.branch = git::current_branch(&worktree.path).ok().flatten();
-    worktree.delete_branch = worktree
-        .branch
-        .as_deref()
-        .is_some_and(|branch| !is_protected(&worktree.project_root, branch));
-    worktree
 }
 
-/// Reasons that deleting the worktree and its branch would lose commits.
-/// Uncommitted, untracked and ignored files don't block deletion.
-fn blocking_reasons(path: &Path) -> anyhow::Result<Vec<String>> {
-    let unpushed = git::unpushed_commits(path)?;
-    Ok(if unpushed > 0 {
-        let noun = if unpushed == 1 { "commit" } else { "commits" };
-        vec![format!("{unpushed} {noun} not on any remote")]
+/// Whether deleting a worktree loses work: `Safe` with the check that showed
+/// it doesn't, or `Unsafe` with the reason it would.
+enum Verdict {
+    Safe(String),
+    Unsafe(String),
+}
+
+fn evaluate(worktree: &mut Worktree) {
+    worktree.size_bytes = dir_size(&worktree.path);
+    let verdict = if worktree.orphaned {
+        orphan_verdict(worktree)
     } else {
-        Vec::new()
-    })
+        worktree.branch = git::current_branch(&worktree.path).ok().flatten();
+        worktree.delete_branch = worktree
+            .branch
+            .as_deref()
+            .is_some_and(|branch| !is_protected(&worktree.project_root, branch));
+        commit_verdict(&worktree.path)
+    };
+    (worktree.status, worktree.forceable) = match verdict {
+        Ok(Verdict::Safe(check)) => {
+            worktree.qualified_by = Some(check);
+            (Status::Candidate, true)
+        }
+        Ok(Verdict::Unsafe(reason)) => {
+            worktree.reasons = vec![reason];
+            (Status::Skipped, true)
+        }
+        Err(error) => {
+            worktree.reasons = vec![format!("{error:#}")];
+            (Status::Skipped, false)
+        }
+    };
+}
+
+/// Whether HEAD's commits exist outside the worktree: on a remote branch, or
+/// merged into the remote default branch by a rebase or squash merge.
+/// Uncommitted, untracked and ignored files don't count.
+fn commit_verdict(path: &Path) -> anyhow::Result<Verdict> {
+    let unpushed = git::unpushed_commits(path)?;
+    if unpushed == 0 {
+        return Ok(Verdict::Safe("all commits are on a remote branch".into()));
+    }
+    let noun = if unpushed == 1 { "commit" } else { "commits" };
+    let Some(branch) = git::default_branch(path) else {
+        return Ok(Verdict::Unsafe(format!(
+            "{unpushed} {noun} not on any remote"
+        )));
+    };
+    let upstream = format!("origin/{branch}");
+    if git::patch_merged(path, &upstream)? {
+        return Ok(Verdict::Safe(format!(
+            "merged into {upstream} (patch check)"
+        )));
+    }
+    if git::tree_merged(path, &upstream)? {
+        return Ok(Verdict::Safe(format!(
+            "merged into {upstream} (tree check)"
+        )));
+    }
+    Ok(Verdict::Unsafe(format!(
+        "{unpushed} {noun} not on any remote and not merged into {upstream}"
+    )))
+}
+
+/// Unknown files listed by name, up to this many.
+const LISTED_FILES: usize = 5;
+
+/// Whether the main repository has the content of every file in an orphaned
+/// worktree. Points `project_root` at the repository it checked.
+fn orphan_verdict(worktree: &mut Worktree) -> anyhow::Result<Verdict> {
+    let Some(root) = repository_root(&worktree.path)
+        .into_iter()
+        .chain([worktree.project_root.clone()])
+        .find(|root| root.join(".git").is_dir())
+    else {
+        return Ok(Verdict::Unsafe(
+            "undecided: orphaned worktree whose main repository no longer exists".into(),
+        ));
+    };
+    worktree.project_root = root.clone();
+    let (total, unknown) = git::unknown_files(&root.join(".git"), &worktree.path)?;
+    if unknown.is_empty() {
+        return Ok(Verdict::Safe(format!(
+            "orphaned worktree; every file exists in {}",
+            root.display()
+        )));
+    }
+    let mut listed = unknown[..unknown.len().min(LISTED_FILES)].join(", ");
+    if unknown.len() > LISTED_FILES {
+        listed += &format!(" and {} more", unknown.len() - LISTED_FILES);
+    }
+    Ok(Verdict::Unsafe(format!(
+        "orphaned worktree; {} of {total} files not in {}: {listed}",
+        unknown.len(),
+        root.display()
+    )))
 }
 
 fn is_protected(repo: &Path, branch: &str) -> bool {
@@ -225,7 +430,7 @@ mod tests {
             projects: Vec::new(),
         };
 
-        let plan = Plan::build(vec![thread], &selection, now);
+        let plan = Plan::build(vec![thread], Vec::new(), &selection, now);
 
         assert_eq!(plan.recent, 0);
     }

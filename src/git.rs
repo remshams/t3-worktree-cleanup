@@ -157,6 +157,18 @@ pub fn linked_git_dir(worktree: &Path) -> Option<PathBuf> {
     Some(worktree.join(target))
 }
 
+/// The main repository that an orphaned worktree's `.git` file names through
+/// `<repo>/.git/worktrees/<name>`. The repository may no longer exist.
+pub fn main_repository(worktree: &Path) -> Option<PathBuf> {
+    let git_dir = linked_git_dir(worktree)?;
+    Some(git_dir.parent()?.parent()?.parent()?.to_path_buf())
+}
+
+/// Whether `path` is the root of a non-bare repository.
+pub fn is_repository(path: &Path) -> bool {
+    !path.as_os_str().is_empty() && path.join(".git").is_dir()
+}
+
 /// Files in `worktree` that git wouldn't ignore, checked against the object
 /// store of `git_dir` without writing to it. Returns how many files were checked
 /// and the paths whose content the store lacks. Nested repositories count as

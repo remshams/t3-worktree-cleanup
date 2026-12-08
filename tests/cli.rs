@@ -908,3 +908,111 @@ fn orphans_get_no_fetch_error() {
     assert_eq!(outcomes[0].get("fetchError"), None);
     assert!(outcomes[1]["fetchError"].is_string());
 }
+
+/// A folder whose `.git` file names the missing `<demo>/.git/worktrees/<name>`.
+fn stale_checkout(fixture: &Fixture, path: &Path) {
+    std::fs::create_dir_all(path).unwrap();
+    let name = path.file_name().unwrap();
+    let git_dir = fixture.root().join(".git/worktrees").join(name);
+    std::fs::write(path.join(".git"), format!("gitdir: {}", git_dir.display())).unwrap();
+}
+
+#[test]
+fn stale_checkout_outside_the_t3_worktrees_dir_is_never_deleted() {
+    let fixture = Fixture::new();
+    let outside = fixture.dir.path().join("elsewhere/checkout");
+    stale_checkout(&fixture, &outside);
+    fixture.thread("t1", &outside, OLD);
+
+    let (code, outcomes) = fixture.run(&["apply", "--force", outside.to_str().unwrap()]);
+
+    assert_eq!(code, 0);
+    assert_eq!(outcomes[0]["status"], "skipped");
+    assert!(outside.exists());
+}
+
+#[test]
+fn symlinks_in_the_t3_worktrees_dir_are_ignored() {
+    let fixture = Fixture::new();
+    let target = fixture.dir.path().join("elsewhere/target");
+    stale_checkout(&fixture, &target);
+    let link = fixture.dir.path().join("t3/worktrees/demo/link");
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let (_, plan) = fixture.run(&["plan", "--older-than", "0h"]);
+
+    assert_eq!(plan["worktrees"], serde_json::json!([]));
+}
+
+#[test]
+fn dangling_origin_head_falls_back_to_main() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let squashed = fixture.worktree("squashed");
+    commit(&squashed, "a.txt", "a\n");
+    git(&root, &["merge", "--quiet", "--squash", "squashed"]);
+    git(&root, &["commit", "--quiet", "-m", "squash"]);
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    git(
+        &root,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/gone",
+        ],
+    );
+    fixture.thread("t1", &squashed, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    // A one-commit squash has the same patch as the commit.
+    assert_eq!(
+        entry["qualifiedBy"],
+        "merged into origin/main (patch check)"
+    );
+}
+
+#[test]
+fn unrelated_history_is_skipped_but_forceable() {
+    let fixture = Fixture::new();
+    let unrelated = fixture.worktree("unrelated");
+    git(&unrelated, &["checkout", "--quiet", "--orphan", "fresh"]);
+    commit(&unrelated, "a.txt", "a\n");
+    fixture.thread("t1", &unrelated, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(
+        entry["reasons"],
+        serde_json::json!(["1 commit not on any remote and not merged into origin/main"])
+    );
+}
+
+#[test]
+fn changes_in_a_merge_commit_fail_the_patch_check() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let merging = fixture.worktree("merging");
+    commit(&merging, "a.txt", "a\n");
+    commit(&root, "x.txt", "x\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    // Merge main into the branch with a change of the merge commit's own.
+    git(&merging, &["fetch", "--quiet"]);
+    git(
+        &merging,
+        &["merge", "--quiet", "--no-ff", "--no-commit", "origin/main"],
+    );
+    std::fs::write(merging.join("evil.txt"), "only in the merge\n").unwrap();
+    git(&merging, &["add", "evil.txt"]);
+    git(&merging, &["commit", "--quiet", "-m", "merge main"]);
+    // Rebase merge: main gets the branch's own commit but not the merge.
+    git(&root, &["cherry-pick", "merging~1"]);
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    fixture.delete_remote_branch("merging");
+    fixture.thread("t1", &merging, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}

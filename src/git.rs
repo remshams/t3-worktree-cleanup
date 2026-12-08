@@ -161,7 +161,8 @@ pub fn linked_git_dir(worktree: &Path) -> Option<PathBuf> {
 /// `<repo>/.git/worktrees/<name>`. The repository may no longer exist.
 pub fn main_repository(worktree: &Path) -> Option<PathBuf> {
     let git_dir = linked_git_dir(worktree)?;
-    Some(git_dir.parent()?.parent()?.parent()?.to_path_buf())
+    let dot_git = git_dir.parent()?.parent()?;
+    (dot_git.file_name()? == ".git").then(|| dot_git.parent().map(Path::to_path_buf))?
 }
 
 /// Whether `path` is the root of a non-bare repository.
@@ -176,36 +177,32 @@ pub fn is_repository(path: &Path) -> bool {
 pub fn unknown_files(git_dir: &Path, worktree: &Path) -> Result<(usize, Vec<String>)> {
     let git_dir = format!("--git-dir={}", git_dir.display());
     let paths = unignored_files(&git_dir, worktree)?;
-    let kind = |path: &str| fs::symlink_metadata(worktree.join(path)).ok();
-    let (links, rest): (Vec<&str>, Vec<&str>) = paths
-        .iter()
-        .map(String::as_str)
-        .partition(|path| kind(path).is_some_and(|meta| meta.is_symlink()));
-    let (regular, mut unknown): (Vec<&str>, Vec<&str>) = rest
-        .into_iter()
-        .partition(|path| kind(path).is_some_and(|meta| meta.is_file()));
-    let in_worktree = |args: &[&str], input: String| {
-        let args: Vec<&str> = [git_dir.as_str()]
-            .into_iter()
-            .chain(args.iter().copied())
-            .collect();
-        git_with(worktree, &args, &[], Some(input))
-    };
+    let (mut links, mut regular, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
+    for path in paths.iter().map(String::as_str) {
+        match fs::symlink_metadata(worktree.join(path)) {
+            Ok(meta) if meta.is_symlink() => links.push(path),
+            Ok(meta) if meta.is_file() => regular.push(path),
+            _ => unknown.push(path),
+        }
+    }
     let mut oids = Vec::new();
     // git stores a symlink as a blob holding its target.
     for link in &links {
         let target = fs::read_link(worktree.join(link))?;
-        oids.push(in_worktree(
-            &["hash-object", "--stdin"],
-            target.to_string_lossy().into_owned(),
-        )?);
+        let target = target.to_string_lossy().into_owned();
+        let args = [git_dir.as_str(), "hash-object", "--stdin"];
+        oids.push(git_with(worktree, &args, &[], Some(target))?);
     }
-    let hashes = in_worktree(
-        &["hash-object", "--no-filters", "--stdin-paths"],
-        lines(&regular),
-    )?;
+    let args = [
+        git_dir.as_str(),
+        "hash-object",
+        "--no-filters",
+        "--stdin-paths",
+    ];
+    let hashes = git_with(worktree, &args, &[], Some(lines(&regular)))?;
     oids.extend(hashes.lines().map(str::to_string));
-    let report = in_worktree(&["cat-file", "--batch-check"], lines(&oids))?;
+    let args = [git_dir.as_str(), "cat-file", "--batch-check"];
+    let report = git_with(worktree, &args, &[], Some(lines(&oids)))?;
     let missing = links
         .into_iter()
         .chain(regular)

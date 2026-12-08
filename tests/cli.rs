@@ -1954,16 +1954,17 @@ fn project_roots_that_are_not_repositories_are_skipped() {
 }
 
 #[test]
-fn a_project_root_or_repo_that_is_a_linked_worktree_is_never_deleted() {
+fn a_linked_worktree_holding_a_project_root_or_repo_is_never_deleted() {
     let fixture = Fixture::new();
     let project = manual_worktree(&fixture.root(), &fixture.dir.path().join("project"));
+    std::fs::create_dir(project.join("app")).unwrap();
     let given = manual_worktree(&fixture.root(), &fixture.dir.path().join("given"));
     manual_worktree(&fixture.root(), &fixture.dir.path().join("other"));
     fixture
         .db
         .execute(
             "INSERT INTO projection_projects VALUES ('p2', 'project', ?1)",
-            params![project.to_str().unwrap()],
+            params![project.join("app").to_str().unwrap()],
         )
         .unwrap();
 

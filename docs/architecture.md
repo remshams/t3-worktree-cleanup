@@ -107,7 +107,7 @@ flowchart TD
 ## Output and exit codes
 
 Results go to stdout as JSON. Errors that stop the tool go to stderr. `apply`
-continues after a failed path and reports one result per path, or per inactive
+continues after a failed worktree and reports one result per path, or per inactive
 worktree when no paths are given. Exit codes:
 
 - `0`: success, including skipped worktrees.
@@ -116,7 +116,7 @@ worktree when no paths are given. Exit codes:
   has an unexpected schema.
 
 A branch that git refuses to delete, for example because another worktree has it
-checked out, is reported in the result's `branch.note` and doesn't fail the path.
+checked out, is reported in the result's `branch.note` and doesn't fail the worktree.
 
 ## Tests and quality gates
 

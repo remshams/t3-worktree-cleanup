@@ -103,7 +103,8 @@ t3-worktree-cleanup apply [options] --force             # everything older than 
 `apply` without paths deletes every candidate and reports the skipped ones.
 `apply --force` without paths deletes every worktree older than the cutoff,
 including skipped and orphaned ones, losing their unmerged commits and unknown
-files; only worktrees whose git checks failed and recent ones stay. Use it only
+files; only locked worktrees, worktrees whose git checks failed and recent
+ones stay. Use it only
 when the user explicitly asks to delete everything older than the cutoff.
 Write confirmed paths out literally. Never build the list with a shell variable
 or filter that can come out empty: `apply` with an empty list deletes every

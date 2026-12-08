@@ -1,11 +1,25 @@
 //! Thin wrappers around the git commands the tool runs.
 
 use anyhow::{Result, bail};
-use std::path::Path;
-use std::process::Command;
+use std::ffi::OsStr;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git").arg("-C").arg(dir).args(args).output()?;
+    git_with(dir, args, &[], None)
+}
+
+/// Runs git in `dir` with extra environment variables, feeding `input` on
+/// stdin, and returns its trimmed stdout.
+fn git_with(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &OsStr)],
+    input: Option<String>,
+) -> Result<String> {
+    let output = output(dir, args, env, input)?;
     if !output.status.success() {
         bail!(
             "git {} failed: {}",
@@ -14,6 +28,43 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
         );
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn output(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &OsStr)],
+    input: Option<String>,
+) -> Result<Output> {
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .envs(env.iter().copied())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Write from a thread, so a full stdout pipe can't block the write.
+    let writer = input
+        .zip(child.stdin.take())
+        .map(|(input, mut stdin)| std::thread::spawn(move || stdin.write_all(input.as_bytes())));
+    let output = child.wait_with_output()?;
+    if let Some(writer) = writer {
+        writer.join().expect("stdin writer panicked")?;
+    }
+    Ok(output)
+}
+
+/// Updates the remote-tracking branches of `repo` and drops deleted ones. A
+/// repository without remotes succeeds without doing anything.
+pub fn fetch(repo: &Path) -> Result<()> {
+    let env = [("GIT_TERMINAL_PROMPT", OsStr::new("0"))];
+    git_with(repo, &["fetch", "--prune", "--quiet"], &env, None).map(drop)
 }
 
 /// The branch checked out in `worktree`, or `None` for a detached HEAD.
@@ -31,14 +82,168 @@ pub fn unpushed_commits(worktree: &Path) -> Result<usize> {
     .parse()?)
 }
 
-/// The branch `origin/HEAD` points to, if the repository has one.
+/// The branch `origin/HEAD` points to. Without `origin/HEAD`, `main` or `master`
+/// if `origin` has one of them.
 pub fn default_branch(repo: &Path) -> Option<String> {
-    let reference = git(
+    if let Ok(reference) = git(
         repo,
         &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-    )
-    .ok()?;
-    reference.strip_prefix("origin/").map(str::to_string)
+    ) {
+        return reference.strip_prefix("origin/").map(str::to_string);
+    }
+    ["main", "master"]
+        .into_iter()
+        .find(|name| {
+            git(
+                repo,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("refs/remotes/origin/{name}"),
+                ],
+            )
+            .is_ok()
+        })
+        .map(str::to_string)
+}
+
+/// Whether `upstream` has a commit with the same patch as every commit on HEAD
+/// that it lacks, as after a rebase merge.
+pub fn patch_merged(worktree: &Path, upstream: &str) -> Result<bool> {
+    let cherry = git(worktree, &["cherry", upstream, "HEAD"])?;
+    Ok(!cherry.lines().any(|line| line.starts_with('+')))
+}
+
+/// Whether merging HEAD into `upstream` leaves `upstream`'s tree unchanged, as
+/// after a squash merge. The merge writes its objects to a scratch directory
+/// that is deleted afterwards, so the repository stays untouched.
+pub fn tree_merged(worktree: &Path, upstream: &str) -> Result<bool> {
+    let common_dir = git(
+        worktree,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    let scratch = tempfile::TempDir::new()?;
+    let objects = Path::new(&common_dir).join("objects");
+    let env = [
+        ("GIT_OBJECT_DIRECTORY", scratch.path().as_os_str()),
+        ("GIT_ALTERNATE_OBJECT_DIRECTORIES", objects.as_os_str()),
+    ];
+    let output = output(
+        worktree,
+        &["merge-tree", "--write-tree", upstream, "HEAD"],
+        &env,
+        None,
+    )?;
+    match output.status.code() {
+        Some(0) => {}
+        // Conflicts: HEAD changes something `upstream` doesn't have.
+        Some(1) => return Ok(false),
+        _ => bail!(
+            "git merge-tree failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ),
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let merged = stdout.lines().next().unwrap_or_default();
+    Ok(merged == git(worktree, &["rev-parse", &format!("{upstream}^{{tree}}")])?)
+}
+
+/// The git directory that `worktree`'s `.git` file points to. `None` when
+/// `.git` is missing, a directory or unreadable.
+pub fn linked_git_dir(worktree: &Path) -> Option<PathBuf> {
+    let content = fs::read_to_string(worktree.join(".git")).ok()?;
+    let target = content.strip_prefix("gitdir:")?.trim();
+    Some(worktree.join(target))
+}
+
+/// Files in `worktree` that git wouldn't ignore, checked against the object
+/// store of `git_dir` without writing to it. Returns how many files were checked
+/// and the paths whose content the store lacks. Nested repositories count as
+/// unknown.
+pub fn unknown_files(git_dir: &Path, worktree: &Path) -> Result<(usize, Vec<String>)> {
+    let git_dir = format!("--git-dir={}", git_dir.display());
+    let paths = unignored_files(&git_dir, worktree)?;
+    let kind = |path: &str| fs::symlink_metadata(worktree.join(path)).ok();
+    let (links, rest): (Vec<&str>, Vec<&str>) = paths
+        .iter()
+        .map(String::as_str)
+        .partition(|path| kind(path).is_some_and(|meta| meta.is_symlink()));
+    let (regular, mut unknown): (Vec<&str>, Vec<&str>) = rest
+        .into_iter()
+        .partition(|path| kind(path).is_some_and(|meta| meta.is_file()));
+    let in_worktree = |args: &[&str], input: String| {
+        let args: Vec<&str> = [git_dir.as_str()]
+            .into_iter()
+            .chain(args.iter().copied())
+            .collect();
+        git_with(worktree, &args, &[], Some(input))
+    };
+    let mut oids = Vec::new();
+    // git stores a symlink as a blob holding its target.
+    for link in &links {
+        let target = fs::read_link(worktree.join(link))?;
+        oids.push(in_worktree(
+            &["hash-object", "--stdin"],
+            target.to_string_lossy().into_owned(),
+        )?);
+    }
+    let hashes = in_worktree(
+        &["hash-object", "--no-filters", "--stdin-paths"],
+        lines(&regular),
+    )?;
+    oids.extend(hashes.lines().map(str::to_string));
+    let report = in_worktree(&["cat-file", "--batch-check"], lines(&oids))?;
+    let missing = links
+        .into_iter()
+        .chain(regular)
+        .zip(report.lines())
+        .filter(|(_, line)| line.ends_with(" missing"))
+        .map(|(path, _)| path);
+    unknown.extend(missing);
+    unknown.sort_unstable();
+    Ok((
+        paths.len(),
+        unknown.into_iter().map(str::to_string).collect(),
+    ))
+}
+
+/// Every file in `worktree` that git wouldn't ignore. An empty scratch index
+/// makes them all "other" files.
+fn unignored_files(git_dir: &str, worktree: &Path) -> Result<Vec<String>> {
+    let scratch = tempfile::TempDir::new()?;
+    let index = scratch.path().join("index");
+    let listing = git_with(
+        worktree,
+        &[
+            git_dir,
+            "--work-tree=.",
+            "ls-files",
+            "-z",
+            "--others",
+            "--exclude-standard",
+        ],
+        &[("GIT_INDEX_FILE", index.as_os_str())],
+        None,
+    )?;
+    Ok(listing
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/// One line per item, as git's `--stdin` and `--batch` modes read them.
+fn lines(items: &[impl AsRef<str>]) -> String {
+    items
+        .iter()
+        .map(|item| format!("{}\n", item.as_ref()))
+        .collect()
+}
+
+/// Drops the metadata of worktrees whose folders no longer exist.
+pub fn prune_worktrees(repo: &Path) -> Result<()> {
+    git(repo, &["worktree", "prune"]).map(drop)
 }
 
 pub fn branch_sha(repo: &Path, branch: &str) -> Result<String> {

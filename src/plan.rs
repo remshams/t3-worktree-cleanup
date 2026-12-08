@@ -159,7 +159,11 @@ impl Plan {
                 listed
                     .iter()
                     .filter(|(path, _)| !used.contains(*path) && path.is_dir())
-                    .filter(|(_, w)| selected(&w.project, &w.project_id, &w.project_root))
+                    .filter(|(_, w)| {
+                        w.projects
+                            .iter()
+                            .any(|p| selected(&p.title, &p.id, &p.root))
+                    })
                     .map(|(path, w)| from_git(path, w, now)),
             )
             .collect();
@@ -251,13 +255,21 @@ fn fetch(repositories: &BTreeSet<PathBuf>) -> Vec<FetchFailure> {
     })
 }
 
-/// A linked worktree that git lists, with the project it belongs to.
+/// A linked worktree that git lists, with the projects it belongs to.
 struct ListedWorktree {
     locked: Option<String>,
-    project: String,
-    project_id: String,
+    /// Every T3 project and `--repo` that lists it. The plan shows the first;
+    /// `--project` matches any of them.
+    projects: Vec<Project>,
+}
+
+#[derive(Clone)]
+struct Project {
+    title: String,
+    /// Empty for a `--repo` repository.
+    id: String,
     /// T3's project root, else the main worktree or the bare repository.
-    project_root: PathBuf,
+    root: PathBuf,
 }
 
 /// The linked worktrees of the T3 projects' repositories and of
@@ -293,19 +305,27 @@ fn add_listing(
     project: Option<&ProjectRow>,
 ) {
     let main = canonical(&main);
-    let (title, id, root) = project.map_or_else(
-        || (folder_name(&main), String::new(), main.clone()),
-        |p| (p.title.clone(), p.id.clone(), canonical(&p.root)),
+    let project = project.map_or_else(
+        || Project {
+            title: folder_name(&main),
+            id: String::new(),
+            root: main.clone(),
+        },
+        |p| Project {
+            title: p.title.clone(),
+            id: p.id.clone(),
+            root: canonical(&p.root),
+        },
     );
     for worktree in linked {
         listed
             .entry(canonical(&worktree.path))
             .or_insert_with(|| ListedWorktree {
                 locked: worktree.locked,
-                project: title.clone(),
-                project_id: id.clone(),
-                project_root: root.clone(),
-            });
+                projects: Vec::new(),
+            })
+            .projects
+            .push(project.clone());
     }
 }
 
@@ -320,8 +340,9 @@ fn folder_name(path: &Path) -> String {
 fn from_git(path: &Path, listed: &ListedWorktree, now: Timestamp) -> Worktree {
     let mut worktree = from_threads(path.to_path_buf(), Vec::new());
     worktree.origin = Origin::Git;
-    worktree.project = listed.project.clone();
-    worktree.project_root = listed.project_root.clone();
+    let project = &listed.projects[0];
+    worktree.project = project.title.clone();
+    worktree.project_root = project.root.clone();
     worktree.last_activity_at = git::last_activity(path).unwrap_or(now);
     worktree
 }

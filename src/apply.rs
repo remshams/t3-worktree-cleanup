@@ -1,4 +1,5 @@
-//! Deletes the worktrees the user confirmed, if they still qualify.
+//! Deletes the worktrees the user confirmed, or every inactive one, if they
+//! still qualify.
 
 use crate::git;
 use crate::plan::{Plan, Status, Worktree};
@@ -38,7 +39,17 @@ pub struct Outcome {
     pub fetch_error: Option<String>,
 }
 
+/// Deletes `paths`, or every inactive worktree of the plan when `paths` is
+/// empty.
 pub fn apply(plan: &Plan, paths: &[PathBuf], force: bool) -> Vec<Outcome> {
+    if paths.is_empty() {
+        return plan
+            .worktrees
+            .iter()
+            .filter(|worktree| worktree.status != Status::Recent)
+            .map(|worktree| apply_found(plan, worktree, force))
+            .collect();
+    }
     paths
         .iter()
         .map(
@@ -48,17 +59,21 @@ pub fn apply(plan: &Plan, paths: &[PathBuf], force: bool) -> Vec<Outcome> {
                     OutcomeStatus::Failed,
                     "not a T3 worktree matching the selection",
                 ),
-                Some(worktree) => Outcome {
-                    // Orphans aren't fetched.
-                    fetch_error: plan
-                        .fetch_error(&worktree.project_root)
-                        .filter(|_| !worktree.orphaned)
-                        .map(str::to_string),
-                    ..apply_one(worktree, force)
-                },
+                Some(worktree) => apply_found(plan, worktree, force),
             },
         )
         .collect()
+}
+
+fn apply_found(plan: &Plan, worktree: &Worktree, force: bool) -> Outcome {
+    Outcome {
+        // Orphans aren't fetched.
+        fetch_error: plan
+            .fetch_error(&worktree.project_root)
+            .filter(|_| !worktree.orphaned)
+            .map(str::to_string),
+        ..apply_one(worktree, force)
+    }
 }
 
 fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
@@ -108,28 +123,27 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
     Outcome {
         path: worktree.path.clone(),
         status: OutcomeStatus::Deleted,
-        reasons: Vec::new(),
+        // A forced deletion keeps the reasons it was skipped for.
+        reasons: worktree.reasons.clone(),
         branch,
         fetch_error: None,
     }
 }
 
 /// Deletes the folder, then lets the main repository, if it still exists,
-/// forget the worktree. A failed prune is reported but doesn't fail the path.
+/// forget the worktree. A failed prune is added to the reasons but doesn't
+/// fail the path.
 fn delete_orphan(worktree: &Worktree) -> Outcome {
     if let Err(error) = fs::remove_dir_all(&worktree.path) {
         return outcome(&worktree.path, OutcomeStatus::Failed, &error.to_string());
     }
     let repo = &worktree.project_root;
-    let reasons = if git::is_repository(repo) {
-        git::prune_worktrees(repo)
-            .err()
-            .map(|error| error.to_string())
-            .into_iter()
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let mut reasons = worktree.reasons.clone();
+    if git::is_repository(repo)
+        && let Err(error) = git::prune_worktrees(repo)
+    {
+        reasons.push(error.to_string());
+    }
     Outcome {
         path: worktree.path.clone(),
         status: OutcomeStatus::Deleted,

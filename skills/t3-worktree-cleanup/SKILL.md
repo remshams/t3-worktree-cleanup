@@ -28,8 +28,8 @@ The output is JSON:
   `repository` and `error`. Their checks used the local refs, which may be stale.
 - `worktrees[]`: `path`, `origin` (`t3` or `git`), `project`, `repository`
   (the path git runs in for the worktree's repository: the T3 project root,
-  which can sit inside a checkout, or the main worktree; empty for an orphan
-  whose repository is unknown), `status` (`candidate` or `skipped`),
+  which can sit inside a checkout, the main worktree or a bare repository;
+  empty for an orphan whose repository is unknown), `status` (`candidate` or `skipped`),
   `reasons`, `qualifiedBy`, `orphaned`, `lastActivityAt`, `sizeBytes`,
   `branch`, `deleteBranch` and `threads[]` with `id`, `title`, `settledAt` and
   `lastActivityAt`.
@@ -125,8 +125,8 @@ refs again; point this out and let the user choose explicit paths instead.
 
 `apply` fetches again, re-checks each worktree and prints one result per
 worktree with `status` (`deleted`, `skipped` or `failed`), `reasons`, `branch`
-(`name`, `repository`, `sha`, `deleted`, `note`) and, when the repository's fetch failed,
-`fetchError`. Orphans have no `branch`. A forced deletion keeps the `reasons`
+(`name`, `repository`, `sha`, `deleted`, `note`) and, when the repository's
+fetch failed, `fetchError`. Orphans have no `branch`. A forced deletion keeps the `reasons`
 it was skipped for, which say what was lost. A deleted orphan's `reasons` also
 mention a failed `git worktree prune`, if any. Exit code 1 means at least one
 worktree failed; 2 means the tool could not run.

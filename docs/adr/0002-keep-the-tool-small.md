@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Partially superseded by [ADR 0008](0008-apply-without-paths.md); all other
+decisions remain accepted.
 
 ## Date
 

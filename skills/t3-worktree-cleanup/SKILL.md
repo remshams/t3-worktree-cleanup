@@ -22,9 +22,18 @@ The output is JSON:
 
 - `candidates`, `candidateBytes`, `skipped`, `recent`: counts and the disk space
   candidates use. Recent worktrees are only counted.
+- `fetchFailures[]`: repositories whose `git fetch --prune` failed, with
+  `repository` and `error`. Their checks used the local refs, which may be stale.
 - `worktrees[]`: `path`, `project`, `status` (`candidate` or `skipped`),
-  `reasons`, `lastActivityAt`, `sizeBytes`, `branch`, `deleteBranch` and
-  `threads[]` with `id`, `title`, `settledAt` and `lastActivityAt`.
+  `reasons`, `qualifiedBy`, `orphaned`, `lastActivityAt`, `sizeBytes`,
+  `branch`, `deleteBranch` and `threads[]` with `id`, `title`, `settledAt` and
+  `lastActivityAt`.
+
+`qualifiedBy` says why a candidate loses no commits: `all commits are on a
+remote branch`, `merged into origin/<default> (patch check)` for rebase merges,
+`(tree check)` for squash merges, or, for an orphan, that every file exists in
+the main repository. An orphaned worktree (`orphaned: true`) is a folder whose
+git metadata is gone. It may have no threads.
 
 ## 2. Show the user
 
@@ -40,11 +49,16 @@ Tell the user that:
 - uncommitted, untracked and ignored files (such as `.env`) in a deleted
   worktree are lost, including nested git repositories and submodules with
   their unpushed commits;
-- skipped worktrees have unpushed commits, which `--force` would delete, unless
-  the reason is a failed git check, which `--force` can't override.
+- skipped worktrees have commits that are neither on a remote nor merged, or
+  are orphans with files the repository lacks or without a repository
+  (`undecided`). `--force` would delete them, unless the reason is a failed
+  git check, which `--force` can't override;
+- if `fetchFailures` isn't empty, the merge checks for those repositories used
+  stale refs.
 
 Ask which worktrees to delete. Never pass `--force` unless the user explicitly
-asks to delete a skipped worktree.
+asks to delete a skipped worktree. For an undecided orphan, show its size and
+path and let the user decide.
 
 ## 3. Apply
 
@@ -56,9 +70,10 @@ t3-worktree-cleanup apply [options] <path>...
 t3-worktree-cleanup apply [options] --force <path>...   # only confirmed skipped ones
 ```
 
-`apply` re-checks each path and prints one result per path with `status`
-(`deleted`, `skipped` or `failed`), `reasons` and `branch` (`name`, `sha`,
-`deleted`, `note`). Exit code 1 means at least one path failed; 2 means the tool
+`apply` fetches again, re-checks each path and prints one result per path with
+`status` (`deleted`, `skipped` or `failed`), `reasons`, `branch` (`name`, `sha`,
+`deleted`, `note`) and, when the repository's fetch failed, `fetchError`.
+Orphans have no `branch`; their `reasons` mention a failed `git worktree prune`. Exit code 1 means at least one path failed; 2 means the tool
 could not run.
 
 Report what was deleted and any failures. Include each deleted branch with its

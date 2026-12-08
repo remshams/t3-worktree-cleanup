@@ -433,13 +433,9 @@ fn merge_check(
     }
     // A named branch matches against its merged remote branch, so an unpushed
     // commit can't match an unrelated one on the default branch.
-    let source = match branch {
-        Some(branch) => git::merged_remote_branch(path, branch, upstream)?,
-        None => Some(upstream.to_string()),
-    };
-    let merged = match source {
-        Some(source) => git::subjects_merged(path, upstream, &source, &unmatched)?,
-        None => false,
+    let merged = match branch {
+        Some(branch) => git::branch_subjects_merged(path, branch, upstream, &unmatched)?,
+        None => git::subjects_merged(path, upstream, &unmatched)?,
     };
     Ok(merged.then_some("subject match"))
 }

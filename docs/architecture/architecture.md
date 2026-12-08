@@ -212,8 +212,8 @@ In detail:
 4. `plan` runs `git fetch --all --prune` once per repository with inactive
    worktrees that are neither orphaned nor kept, in parallel. A failed fetch
    lands in `fetchFailures` and the checks use local refs.
-5. `plan` asks `rule` to inspect each inactive worktree that isn't kept. A
-   worktree that isn't orphaned is a `candidate` when its
+5. `plan` asks `rule` to inspect each inactive worktree that isn't kept.
+   Orphans follow step 6. Any other worktree is a `candidate` when its
    commits are on a remote branch, or merged into `origin/<default>` by patch
    (`git patch-id --verbatim`, like `git cherry` but whitespace-sensitive), by
    tree (`git merge-tree` with a scratch object directory) or by subject match.

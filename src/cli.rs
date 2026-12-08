@@ -12,7 +12,8 @@ use std::path::PathBuf;
 /// worktree. Worktrees with commits that no remote branch has and that aren't
 /// rebase- or squash-merged into the remote default branch, or matched there
 /// by subject and author, are skipped unless `apply --force` is given. Without
-/// a remote, the local default branch takes its place. Commits in nested
+/// a remote, the patch and tree checks use the local default branch, and only
+/// a detached HEAD can pass the subject match. Commits in nested
 /// repositories and submodules don't count. Orphaned worktrees, whose git
 /// metadata is gone, qualify when the main repository has every file's content.
 /// Deleting a worktree also deletes its local branch, except the default branch.

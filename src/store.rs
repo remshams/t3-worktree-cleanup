@@ -89,7 +89,7 @@ pub fn read_threads(base_dir: &Path) -> Result<Vec<ThreadRow>> {
 }
 
 /// A folder where T3 created a worktree, `<base>/worktrees/<project>/<name>`.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct WorktreeFolder {
     pub path: PathBuf,
     /// The `<base>/worktrees/<project>` folder that holds the project's worktrees.

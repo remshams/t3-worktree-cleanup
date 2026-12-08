@@ -46,4 +46,7 @@ path lists. `apply --force` without paths deletes unmerged commits and files
 that exist nowhere else across every selected project, so agents must preview
 with `plan`, get confirmation and pass `--force` only when the user asks for it.
 The user confirms the selection options rather than a list of paths; a
-worktree that becomes inactive between `plan` and `apply` is included.
+worktree that becomes inactive between `plan` and `apply` is included. When a
+fetch fails, the checks use stale local refs and the result only reports
+`fetchError` after the deletion, so agents point out `fetchFailures` from
+`plan` before running `apply` without paths.

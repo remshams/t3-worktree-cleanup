@@ -63,7 +63,7 @@ pub struct Worktree {
     pub qualified_by: Option<String>,
     /// The worktree's `.git` file points to git metadata that no longer exists.
     pub orphaned: bool,
-    /// The lock reason of a locked worktree, empty when none was given.
+    /// Why a lock keeps the worktree, see `lock_reason`.
     #[serde(skip)]
     pub locked: Option<String>,
     /// False when the safety checks failed, so `--force` can't override the skip.
@@ -169,9 +169,7 @@ impl Plan {
             !roots.iter().any(|root| root.starts_with(&path))
         });
         for worktree in &mut worktrees {
-            if let Some(listed) = listed.get(&canonical(&worktree.path)) {
-                worktree.locked = listed.locked.clone();
-            }
+            worktree.locked = lock_reason(&listed, &canonical(&worktree.path));
             // Only folders in T3's worktrees directory count as orphans, so a
             // stale checkout elsewhere is never deleted with `remove_dir_all`.
             worktree.orphaned &= t3_folders.contains(&canonical(&worktree.path));
@@ -430,7 +428,7 @@ enum Verdict {
 fn evaluate(worktree: &mut Worktree) {
     worktree.size_bytes = dir_size(&worktree.path);
     let verdict = if let Some(reason) = &worktree.locked {
-        Err(anyhow::anyhow!(locked(reason)))
+        Err(anyhow::anyhow!(reason.clone()))
     } else if worktree.orphaned {
         orphan_verdict(worktree)
     } else {
@@ -458,13 +456,21 @@ fn evaluate(worktree: &mut Worktree) {
     };
 }
 
-/// A locked worktree is kept even with `--force`, as `git worktree remove` does.
-fn locked(reason: &str) -> String {
-    if reason.is_empty() {
-        "locked".into()
-    } else {
-        format!("locked: {reason}")
-    }
+/// Why a lock keeps the worktree at `path`, even with `--force`: git locked it,
+/// or a locked worktree sits inside it, which deleting `path` would delete too.
+fn lock_reason(listed: &BTreeMap<PathBuf, ListedWorktree>, path: &Path) -> Option<String> {
+    listed
+        .iter()
+        .filter(|(other, _)| other.starts_with(path))
+        .find_map(|(other, worktree)| {
+            Some(match worktree.locked.as_deref()? {
+                _ if other != path => {
+                    format!("contains the locked worktree {}", other.display())
+                }
+                "" => "locked".into(),
+                reason => format!("locked: {reason}"),
+            })
+        })
 }
 
 /// Someone may edit a worktree without T3 threads by hand, so its uncommitted

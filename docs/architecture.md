@@ -37,11 +37,12 @@ flowchart TD
    worktrees, also when no thread uses them. Symlinked folders are skipped.
    Orphans without threads take their activity from the folder's modification
    time. A worktree is `recent` if it was active after the cutoff.
-3. `plan` runs `git fetch --prune` once per repository with inactive,
+3. `plan` runs `git fetch --all --prune` once per repository with inactive,
    non-orphaned worktrees, in parallel. A failed fetch lands in `fetchFailures`
    and the checks use local refs.
 4. An inactive worktree is a `candidate` when its commits are on a remote branch,
-   or merged into `origin/<default>` by patch (`git cherry`) or by tree
+   or merged into `origin/<default>` by patch (`git patch-id --verbatim`, like
+   `git cherry` but whitespace-sensitive) or by tree
    (`git merge-tree` with a scratch object directory). Otherwise it is `skipped`,
    or `skipped` and not forceable when a check fails. `qualifiedBy` names the
    check that passed. Uncommitted, untracked and ignored files don't block
@@ -56,8 +57,10 @@ flowchart TD
    failed checks. It runs `git worktree remove --force` from the project root,
    which also deletes uncommitted, untracked and ignored files, then
    `git branch -D`, and reports the branch's commit SHA. For an orphan it deletes
-   the folder and runs `git worktree prune` in the main repository. Each result
-   carries the repository's `fetchError` if its fetch failed.
+   the folder and, if the main repository still exists, runs
+   `git worktree prune` there. Results for worktrees that aren't orphaned
+   carry the repository's `fetchError` if its fetch failed. Orphans never do,
+   because they aren't fetched.
 
 ## Modules and dependencies
 

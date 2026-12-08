@@ -42,9 +42,11 @@ Every commit the patch check left unmatched, merge commits included, needs a
 commit with the same subject and the same author email, compared without case.
 For a named branch, the match must come from `origin/<branch>`, which must be
 an ancestor of the default branch, so its commits are on the default branch.
-The tool reads the commits `origin/<branch>` has and HEAD lacks. A remote
-branch pushed before any work and never moved has none, so it can't confirm
-anything. Without a remote, a named branch can't pass the subject match. A
+The tool reads the commits `origin/<branch>` has and HEAD lacks, following
+first parents only. A host's "Update branch" merges the default branch into
+the remote branch, and `--first-parent` keeps those commits out, so only the
+branch's own work can match. A remote branch pushed before any work and never
+moved has no such commits, so it can't confirm anything. Without a remote, a named branch can't pass the subject match. A
 detached HEAD has no remote branch, so its match comes from the commits the
 default branch has since the merge base. The tool reads each side with one
 `git log` per worktree, not a `git log --grep` per commit. The set depends on
@@ -61,7 +63,7 @@ subjects such as `fix lint` raise that risk, most of all on a detached HEAD,
 which matches against the whole default branch. A named branch matches only
 against its own remote branch. Many hosts delete that branch after the merge,
 and `fetch --prune` then drops `origin/<branch>`, so such branches can't pass
-the subject match. The plan labels such
-candidates, so the user can look before applying. A repository without a remote
+the subject match. The plan labels subject-match candidates, so the user can
+look before applying. A repository without a remote
 treats its local default branch as the record of merged work, so a worktree
 whose commits are on `main` qualifies even though no other machine has them.

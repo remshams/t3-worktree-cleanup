@@ -2,8 +2,9 @@
 
 ## Status
 
-Partially superseded by [ADR 0011](0011-small-ddd-subset.md); all other
-decisions remain accepted.
+Partially superseded by
+[ADR 0011](0011-architecture-standard-and-ddd-subset.md); all other decisions
+remain accepted.
 
 ## Date
 

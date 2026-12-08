@@ -492,7 +492,7 @@ fn commit_verdict(path: &Path, branch: Option<&str>) -> anyhow::Result<Verdict> 
     let Some(default_branch) = DefaultBranch::find(path)? else {
         return Ok(Verdict::Unsafe(format!(
             "{} not on any remote",
-            commits(unpushed)
+            count(unpushed, "commit")
         )));
     };
     if git::shallow_without_merge_base(path, &default_branch.reference)? {
@@ -508,13 +508,13 @@ fn commit_verdict(path: &Path, branch: Option<&str>) -> anyhow::Result<Verdict> 
         let missing = git::missing_commits(path, &default_branch.reference)?;
         format!(
             "{} not merged into {}",
-            commits(missing),
+            count(missing, "commit"),
             default_branch.label()
         )
     } else {
         format!(
             "{} not on any remote and not merged into {}",
-            commits(unpushed),
+            count(unpushed, "commit"),
             default_branch.name
         )
     }))
@@ -586,10 +586,6 @@ fn merge_check(
         None => git::subjects_merged(path, upstream, &unmatched)?,
     };
     Ok(merged.then_some("subject match"))
-}
-
-fn commits(n: usize) -> String {
-    count(n, "commit")
 }
 
 fn count(n: usize, noun: &str) -> String {

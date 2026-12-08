@@ -146,6 +146,10 @@ fn patch_ids(worktree: &Path, range: &str) -> Result<HashSet<String>> {
             "--no-ext-diff",
             "--no-textconv",
             "--no-renames",
+            // Config can hide submodule changes, which would leave a commit
+            // with an empty patch that counts as merged.
+            "--ignore-submodules=none",
+            "--submodule=short",
             // `patch-id` hashes binary changes by their full blob IDs.
             "--full-index",
             range,

@@ -47,7 +47,8 @@ Recent worktrees are never deleted, not even with `--force`.
   thread doesn't count.
 - **Worktrees without threads**: the tool runs `git worktree list` in every T3
   project's repository and in each `--repo`. Linked worktrees that no thread
-  uses appear with `origin: "git"`; the others have `origin: "t3"`. Their
+  uses appear with `origin: "git"`; the others have `origin: "t3"`. For a
+  `--repo` repository, `project` is the main worktree's folder name. Their
   activity is the newest of their HEAD reflog and index modification times and
   HEAD's commit date. Uncommitted and untracked files keep them unless
   `--force` is given; ignored files don't. The main worktree is never deleted.

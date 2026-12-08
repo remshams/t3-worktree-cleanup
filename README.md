@@ -37,7 +37,7 @@ not run.
 | `apply <paths>` | The given paths that still qualify |
 | `apply --force <paths>` | The given paths, also when skipped |
 | `apply` | Every candidate older than the cutoff; skipped ones are reported |
-| `apply --force` | Every worktree older than the cutoff, including skipped and orphaned ones, except locked ones |
+| `apply --force` | Every worktree older than the cutoff, including skipped and orphaned ones, except locked ones and ones that contain them |
 
 `--older-than`, `--project`, `--repo` and `--base-dir` select the worktrees as for `plan`.
 Recent worktrees are never deleted, not even with `--force`.
@@ -48,15 +48,16 @@ Recent worktrees are never deleted, not even with `--force`.
 - **Worktrees without threads**: the tool runs `git worktree list` in every T3
   project's repository and in each `--repo`. Linked worktrees that no thread
   uses appear with `origin: "git"`; the others have `origin: "t3"`. For a
-  `--repo` repository, `project` is the main worktree's folder name. Their
+  `--repo` repository that no T3 project lists, `project` is the main
+  worktree's folder name; otherwise it is the T3 project's title. Their
   activity is the newest of their HEAD reflog and index modification times and
   HEAD's commit date. Uncommitted and untracked files keep them unless
   `--force` is given; ignored files don't. The main worktree and worktrees that
   are or contain a T3 project root or a `--repo` path are never deleted.
   When git's records can't be read, the worktree counts as active.
   Directories aren't scanned for repositories.
-- **Locked worktrees** (`git worktree lock`) are always skipped, even with
-  `--force`.
+- **Locked worktrees** (`git worktree lock`), and worktrees that contain one,
+  are always skipped, even with `--force`.
 - **Local changes**: in a T3 worktree, uncommitted, untracked and ignored files
   don't block deletion and are deleted with the worktree. That includes nested git
   repositories and submodules, with any commits in them that no remote has.

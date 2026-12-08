@@ -84,12 +84,11 @@ pub fn unpushed_commits(worktree: &Path) -> Result<usize> {
 
 /// The branch `origin/HEAD` points to, even if `origin` no longer has it.
 pub fn remote_head(repo: &Path) -> Option<String> {
-    let head = git(
-        repo,
-        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-    )
-    .ok()?;
-    head.strip_prefix("origin/").map(str::to_string)
+    // Not `--short`, which prints `remotes/origin/<branch>` when a local
+    // branch named `origin/<branch>` exists.
+    let head = git(repo, &["symbolic-ref", "refs/remotes/origin/HEAD"]).ok()?;
+    head.strip_prefix("refs/remotes/origin/")
+        .map(str::to_string)
 }
 
 /// The branch `origin/HEAD` points to, else `main` or `master`, whichever

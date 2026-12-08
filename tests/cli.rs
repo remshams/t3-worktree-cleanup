@@ -1420,3 +1420,42 @@ fn without_a_remote_a_detached_head_can_pass_the_subject_match() {
         "merged into main (local, no remote; subject match)"
     );
 }
+
+#[test]
+fn subject_match_ignores_default_branch_commits_merged_into_the_remote_branch() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let updated = fixture.worktree("updated");
+    commit(&updated, "a.txt", "a\n");
+    git(&updated, &["push", "--quiet", "origin", "updated"]);
+    commit(&root, "fix.txt", "main fix\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    // "Update branch" on the host: main merged into the remote branch only.
+    git(&updated, &["fetch", "--quiet"]);
+    git(
+        &updated,
+        &["merge", "--quiet", "--no-ff", "-m", "update", "origin/main"],
+    );
+    git(&updated, &["push", "--quiet", "origin", "updated"]);
+    git(&updated, &["reset", "--quiet", "--hard", "HEAD~1"]);
+    git(&root, &["fetch", "--quiet"]);
+    git(
+        &root,
+        &[
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "-m",
+            "merge",
+            "origin/updated",
+        ],
+    );
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    // Unpushed work whose subject only main's unrelated commit shares.
+    commit(&updated, "fix.txt", "local fix\n");
+    fixture.thread("t1", &updated, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}

@@ -53,7 +53,7 @@ pub struct Worktree {
     pub path: PathBuf,
     pub origin: Origin,
     pub project: String,
-    /// T3's project root. For an orphaned worktree, the main repository its
+    /// T3's project root, canonicalized. For an orphaned worktree, the main repository its
     /// `.git` file names when that still exists. For a worktree only git
     /// knows outside T3's projects, its main worktree.
     pub project_root: PathBuf,
@@ -113,6 +113,12 @@ impl Plan {
     ) -> anyhow::Result<Plan> {
         let cutoff = now - selection.older_than;
         let listed = linked_worktrees(projects, &selection.repositories)?;
+        let roots: BTreeSet<PathBuf> = projects
+            .iter()
+            .map(|project| &project.root)
+            .chain(&selection.repositories)
+            .map(|root| canonical(root))
+            .collect();
         let t3_folders: BTreeSet<PathBuf> = folders.iter().map(|f| canonical(&f.path)).collect();
         let used: BTreeSet<PathBuf> = threads
             .iter()
@@ -157,6 +163,8 @@ impl Plan {
                     .map(|(path, w)| from_git(path, w, now)),
             )
             .collect();
+        // A project root or `--repo` path may itself be a linked worktree.
+        worktrees.retain(|worktree| !roots.contains(&canonical(&worktree.path)));
         for worktree in &mut worktrees {
             if let Some(listed) = listed.get(&canonical(&worktree.path)) {
                 worktree.locked = listed.locked.clone();
@@ -253,8 +261,7 @@ struct ListedWorktree {
 
 /// The linked worktrees of the T3 projects' repositories and of
 /// `repositories`, by canonical path. Project roots that aren't git
-/// repositories are skipped; for `repositories` that's an error. A project
-/// root or repository that is itself a linked worktree is left out.
+/// repositories are skipped; for `repositories` that's an error.
 fn linked_worktrees(
     projects: &[ProjectRow],
     repositories: &[PathBuf],
@@ -274,13 +281,6 @@ fn linked_worktrees(
         })?;
         add_listing(&mut listed, listing, None);
     }
-    let roots: BTreeSet<PathBuf> = projects
-        .iter()
-        .map(|project| &project.root)
-        .chain(repositories)
-        .map(|root| canonical(root))
-        .collect();
-    listed.retain(|path, _| !roots.contains(path));
     Ok(listed)
 }
 

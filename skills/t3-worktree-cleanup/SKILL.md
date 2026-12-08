@@ -73,8 +73,9 @@ t3-worktree-cleanup apply [options] --force <path>...   # only confirmed skipped
 `apply` fetches again, re-checks each path and prints one result per path with
 `status` (`deleted`, `skipped` or `failed`), `reasons`, `branch` (`name`, `sha`,
 `deleted`, `note`) and, when the repository's fetch failed, `fetchError`.
-Orphans have no `branch`; their `reasons` mention a failed `git worktree prune`. Exit code 1 means at least one path failed; 2 means the tool
-could not run.
+Orphans have no `branch`. A deleted orphan's `reasons` mention a failed
+`git worktree prune`, if any. Exit code 1 means at least one path failed; 2
+means the tool could not run.
 
 Report what was deleted and any failures. Include each deleted branch with its
 SHA so the user can restore it with `git -C <project root> branch <name> <sha>`

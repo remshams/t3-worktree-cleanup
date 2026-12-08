@@ -13,10 +13,10 @@ confirm and apply flow agents must follow.
 
 ## Architecture documentation
 
-Start with [the architecture document](docs/architecture.md) for module ownership,
-dependency rules, runtime flow and tests. Update it in the same change when
-modules, dependencies or ownership change. The [ADR index](docs/adr/README.md)
-records decisions and explains when to add or supersede a record.
+Start with [the architecture document](docs/architecture/architecture.md). Use the
+`architecture-docs` skill to change it, and update it in the same change when
+modules, dependencies, processes or external systems change. The
+[ADR index](docs/architecture/adr/README.md) records decisions.
 
 ## Domain language
 

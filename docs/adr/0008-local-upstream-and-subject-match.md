@@ -1,0 +1,59 @@
+# 0008: check merges against the local default branch and match commits by subject
+
+## Status
+
+Accepted
+
+## Date
+
+2026-12-08
+
+## Context
+
+After [ADR 0007](0007-merged-work-and-orphans.md), `plan --older-than 7d` on a
+real machine still skipped 9 worktrees, and 6 of them held no work that exists
+nowhere else.
+
+Two worktrees belong to a repository without a remote. The first check counts
+every commit as unpushed, and the patch and tree checks need
+`origin/<default>`, so they never ran. Both branches point at the same commit as
+local `main`.
+
+Four worktrees hold commits that were changed by a rebase before they were
+pushed and merged. Their patches differ from what landed upstream, and later
+upstream commits changed the same lines, so the tree check conflicts. Each such
+commit has a commit with the same subject and author on the default branch. For
+the three named branches, `origin/<branch>` is merged into the default branch.
+
+## Decision
+
+This record supersedes one clause of ADR 0007: "Without any of them only the
+first check runs."
+
+A repository without a remote runs the patch and tree checks against its local
+default branch: the branch `init.defaultBranch` names, else `main` or `master`,
+whichever exists. `qualifiedBy` reads `merged into main (local, no remote;
+patch check)`. A repository that has a remote but no `origin/<default>` still
+runs only the first check.
+
+A fourth check, the subject match, runs when the patch and tree checks fail.
+Every commit the patch check left unmatched, merge commits included, needs a
+commit on the default branch since the merge base with the same subject and
+the same author email, compared without case. The tool reads both sides with
+one `git log` each per worktree rather than a `git log --grep` per commit. A
+named branch also needs `origin/<branch>`, which must be an ancestor of the
+default branch and must have commits that the merge base of HEAD and the default
+branch lacks. A remote branch pushed before any work and never moved therefore
+doesn't count. A detached HEAD needs only the subject match. `qualifiedBy` reads
+`merged into origin/<default> (subject match)`. The check is always on.
+
+## Consequences
+
+The six worktrees from the context become candidates. The subject match is
+weaker evidence than a patch or tree: a commit whose subject and author match an
+unrelated upstream commit counts as merged, even when its changes never landed.
+Generic subjects such as `fix lint` raise that risk, most of all on a detached
+HEAD, where no remote branch confirms the merge. The plan labels such
+candidates, so the user can look before applying. A repository without a remote
+treats its local default branch as the record of merged work, so a worktree
+whose commits are on `main` qualifies even though no other machine has them.

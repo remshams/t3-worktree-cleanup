@@ -1459,3 +1459,46 @@ fn subject_match_ignores_default_branch_commits_merged_into_the_remote_branch() 
 
     assert_eq!(entry["status"], "skipped");
 }
+
+#[test]
+fn subject_match_compares_subjects_in_utf8_whatever_the_log_encoding() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let detached = fixture.worktree("detached");
+    git(&detached, &["checkout", "--quiet", "--detach"]);
+    std::fs::write(detached.join("a.txt"), "local\n").unwrap();
+    git(&detached, &["add", "a.txt"]);
+    git(&detached, &["commit", "--quiet", "-m", "Fix é"]);
+    std::fs::write(root.join("a.txt"), "upstream\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    git(&root, &["commit", "--quiet", "-m", "Fix ê"]);
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    git(&root, &["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
+    fixture.thread("t1", &detached, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}
+
+#[test]
+fn a_per_worktree_default_branch_is_kept_too() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let trunk = fixture.worktree("trunk");
+    git(&root, &["remote", "remove", "origin"]);
+    git(&root, &["config", "extensions.worktreeConfig", "true"]);
+    git(
+        &trunk,
+        &["config", "--worktree", "init.defaultBranch", "trunk"],
+    );
+    fixture.thread("t1", &trunk, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(
+        entry["qualifiedBy"],
+        "merged into trunk (local, no remote; patch check)"
+    );
+    assert_eq!(entry["deleteBranch"], false);
+}

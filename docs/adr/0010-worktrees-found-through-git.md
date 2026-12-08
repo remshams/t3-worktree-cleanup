@@ -31,8 +31,9 @@ worktrees that are or contain a T3 project root or a `--repo` path are never
 candidates. Each worktree reports an `origin`: `t3` when threads use
 it or it's an orphan in T3's worktrees directory, `git` when only git lists it.
 `--project` matches a git worktree by its T3 project or, for `--repo`, by the
-main worktree's folder name or root, which then also fill `project` and
-`projectRoot`.
+main worktree's folder name or root. When several projects or `--repo` list one
+repository, any of them matches. `project` and `projectRoot` come from the first
+T3 project, or from `--repo` when no T3 project lists the repository.
 
 This record supersedes one clause of [ADR 0004](0004-read-t3-state-locally.md):
 "Read the state database with a read-only connection, in one query." The tool
@@ -60,8 +61,10 @@ is skipped, and `apply --force` overrides that. Ignored files don't count. T3
 worktrees keep the ADR 0006 rule.
 
 Locked worktrees are skipped for every origin, and `--force` doesn't override
-that, as `git worktree remove --force` doesn't either. Orphan detection and
-folder deletion stay limited to T3's worktrees directory.
+that, as `git worktree remove --force` doesn't either. A worktree that contains
+a locked worktree is skipped the same way, because deleting it would delete the
+locked one. Orphan detection and folder deletion stay limited to T3's worktrees
+directory.
 
 ## Consequences
 

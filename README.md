@@ -72,8 +72,8 @@ any path failed and 2 if the tool could not run.
 - **Skipped**: worktrees with commits that are neither on a remote branch nor
   merged, and orphans with unknown files or no repository. `apply --force`
   deletes them anyway, but not worktrees whose git checks failed.
-- **Branches**: the worktree's checked-out branch is deleted locally, except the
-  repository's default branch. `apply` reports the branch's last commit;
+- **Branches**: the worktree's checked-out branch is deleted locally, except
+  `main`, `master` and the repository's remote or local default branch. `apply` reports the branch's last commit;
   `git branch <name> <sha>` restores it until git garbage-collects the commits.
 - **After deletion** T3 can't recreate the worktree for the old threads, because
   the branch is gone. Start a new thread instead.

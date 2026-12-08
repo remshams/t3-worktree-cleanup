@@ -51,7 +51,7 @@ An orphaned worktree (`orphaned: true`) is a folder whose git metadata is gone.
 It may have no threads.
 
 A worktree with `origin: "git"` has no threads; only `git worktree list` knows
-it. Its `lastActivityAt` is the newest of its HEAD reflog, its index and HEAD's
+it. For a `--repo` repository, its `project` is the main worktree's folder name. Its `lastActivityAt` is the newest of its HEAD reflog, its index and HEAD's
 commit, so edits made without running git don't count. Uncommitted or
 untracked files make it `skipped`. Locked worktrees are `skipped` whatever
 their origin, and `--force` doesn't override that.

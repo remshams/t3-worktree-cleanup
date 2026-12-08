@@ -6,8 +6,9 @@ threads, which T3's own cleanup keeps. It reads T3's state database read-only
 and runs git for the deletions.
 
 Run `cargo run -- --help`. `plan` previews, `apply <path>...` deletes the given
-worktrees and `apply` without paths every one that qualifies; both print JSON. The [agent skill](skills/t3-worktree-cleanup/SKILL.md) describes
-the preview, confirm and apply flow agents must follow.
+worktrees and `apply` without paths every one that qualifies; both print JSON.
+The [agent skill](skills/t3-worktree-cleanup/SKILL.md) describes the preview,
+confirm and apply flow agents must follow.
 
 ## Architecture documentation
 

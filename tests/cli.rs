@@ -368,10 +368,170 @@ fn apply_skips_unpushed_commits_unless_forced() {
     assert_eq!(outcomes[0]["status"], "skipped");
     assert!(unpushed.exists());
 
+    let sha = git(&unpushed, &["rev-parse", "HEAD"]);
     let (code, outcomes) = fixture.run(&["apply", "--force", unpushed.to_str().unwrap()]);
     assert_eq!(code, 0);
     assert_eq!(outcomes[0]["status"], "deleted");
+    assert_eq!(
+        outcomes[0]["reasons"],
+        serde_json::json!(["1 commit not on any remote and not merged into origin/main"])
+    );
+    assert_eq!(outcomes[0]["branch"]["name"], "unpushed");
+    assert_eq!(outcomes[0]["branch"]["sha"], sha.as_str());
     assert!(!unpushed.exists());
+}
+
+/// Outcomes as (folder name, status) pairs.
+fn outcome_statuses(outcomes: &Value) -> Vec<(String, String)> {
+    let mut pairs: Vec<_> = outcomes
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| {
+            let path = o["path"].as_str().unwrap();
+            let name = path.rsplit('/').next().unwrap().to_string();
+            (name, o["status"].as_str().unwrap().to_string())
+        })
+        .collect();
+    pairs.sort();
+    pairs
+}
+
+fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+    expected
+        .iter()
+        .map(|(name, status)| (name.to_string(), status.to_string()))
+        .collect()
+}
+
+#[test]
+fn apply_without_paths_deletes_every_candidate() {
+    let fixture = Fixture::new();
+    let old = fixture.worktree("old");
+    fixture.thread("t1", &old, OLD);
+    let unpushed = fixture.worktree("unpushed");
+    commit(&unpushed, "local.txt", "local");
+    fixture.thread("t2", &unpushed, OLD);
+    let fresh = fixture.worktree("fresh");
+    fixture.thread("t3", &fresh, &now());
+
+    let (code, outcomes) = fixture.run(&["apply"]);
+
+    assert_eq!(code, 0);
+    assert_eq!(
+        outcome_statuses(&outcomes),
+        pairs(&[("old", "deleted"), ("unpushed", "skipped")])
+    );
+    assert!(!old.exists());
+    assert!(unpushed.exists());
+    assert!(fresh.exists());
+}
+
+#[test]
+fn apply_without_paths_or_candidates_does_nothing() {
+    let fixture = Fixture::new();
+    let fresh = fixture.worktree("fresh");
+    fixture.thread("t1", &fresh, &now());
+
+    let (code, outcomes) = fixture.run(&["apply"]);
+
+    assert_eq!(code, 0);
+    assert_eq!(outcomes, serde_json::json!([]));
+    assert!(fresh.exists());
+}
+
+#[test]
+fn apply_without_paths_honours_the_project_filter() {
+    let fixture = Fixture::new();
+    let old = fixture.worktree("old");
+    fixture.thread("t1", &old, OLD);
+
+    let (code, outcomes) = fixture.run(&["apply", "--project", "other"]);
+    assert_eq!(code, 0);
+    assert_eq!(outcomes, serde_json::json!([]));
+    assert!(old.exists());
+
+    let (code, outcomes) = fixture.run(&["apply", "--force", "--project", "demo"]);
+    assert_eq!(code, 0);
+    assert_eq!(outcome_statuses(&outcomes), pairs(&[("old", "deleted")]));
+    assert!(!old.exists());
+}
+
+#[test]
+fn apply_force_without_paths_deletes_every_inactive_worktree() {
+    let fixture = Fixture::new();
+    let old = fixture.worktree("old");
+    fixture.thread("t1", &old, OLD);
+    let unpushed = fixture.worktree("unpushed");
+    commit(&unpushed, "local.txt", "local");
+    fixture.thread("t2", &unpushed, OLD);
+    let sha = git(&unpushed, &["rev-parse", "HEAD"]);
+    let lost = fixture.worktree("lost");
+    std::fs::write(lost.join("draft.txt"), "draft").unwrap();
+    orphan(&fixture, &lost);
+    fixture.thread("t3", &lost, OLD);
+    let stray = fixture.dir.path().join("t3/worktrees/vanished/stray");
+    std::fs::create_dir_all(&stray).unwrap();
+    let git_dir = fixture.dir.path().join("vanished/.git/worktrees/stray");
+    std::fs::write(stray.join(".git"), format!("gitdir: {}", git_dir.display())).unwrap();
+    let fresh = fixture.worktree("fresh");
+    commit(&fresh, "local.txt", "local");
+    fixture.thread("t4", &fresh, &now());
+
+    // `stray` takes its activity from the folder's modification time, so it and
+    // `fresh` stay recent until `--older-than 0h`.
+    let (code, outcomes) = fixture.run(&["apply", "--force", "--older-than", "1h"]);
+
+    assert_eq!(code, 0);
+    assert_eq!(
+        outcome_statuses(&outcomes),
+        pairs(&[
+            ("lost", "deleted"),
+            ("old", "deleted"),
+            ("unpushed", "deleted")
+        ])
+    );
+    let by_name = |name: &str| {
+        outcomes
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["path"].as_str().unwrap().ends_with(name))
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        by_name("unpushed")["reasons"],
+        serde_json::json!(["1 commit not on any remote and not merged into origin/main"])
+    );
+    assert_eq!(by_name("unpushed")["branch"]["sha"], sha.as_str());
+    assert!(
+        by_name("lost")["reasons"][0]
+            .as_str()
+            .unwrap()
+            .contains("draft.txt")
+    );
+    assert!(!old.exists() && !unpushed.exists() && !lost.exists());
+    assert!(fresh.exists());
+    let worktrees = git(&fixture.root(), &["worktree", "list", "--porcelain"]);
+    assert!(!worktrees.contains("lost"), "{worktrees}");
+
+    let (code, outcomes) = fixture.run(&["apply", "--force", "--older-than", "0h"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        outcome_statuses(&outcomes),
+        pairs(&[("fresh", "deleted"), ("stray", "deleted")])
+    );
+    assert_eq!(
+        outcomes
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["path"].as_str().unwrap().ends_with("stray"))
+            .unwrap()["reasons"],
+        serde_json::json!(["undecided: orphaned worktree whose main repository no longer exists"])
+    );
+    assert!(!stray.exists() && !fresh.exists());
 }
 
 #[test]
@@ -490,17 +650,22 @@ fn force_does_not_override_failed_checks() {
     .unwrap();
     fixture.thread("t1", &broken, OLD);
 
-    let (code, outcomes) = fixture.run(&["apply", "--force", broken.to_str().unwrap()]);
+    for args in [
+        vec!["apply", "--force", broken.to_str().unwrap()],
+        vec!["apply", "--force"],
+    ] {
+        let (code, outcomes) = fixture.run(&args);
 
-    assert_eq!(code, 0);
-    assert_eq!(outcomes[0]["status"], "skipped");
-    assert!(
-        outcomes[0]["reasons"][0]
-            .as_str()
-            .unwrap()
-            .contains("git rev-list")
-    );
-    assert!(broken.exists());
+        assert_eq!(code, 0);
+        assert_eq!(outcomes[0]["status"], "skipped");
+        assert!(
+            outcomes[0]["reasons"][0]
+                .as_str()
+                .unwrap()
+                .contains("git rev-list")
+        );
+        assert!(broken.exists());
+    }
 }
 
 #[test]

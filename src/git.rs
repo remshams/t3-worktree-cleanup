@@ -138,12 +138,16 @@ fn patch_ids(worktree: &Path, range: &str) -> Result<HashSet<String>> {
         &[
             "log",
             "-p",
+            // A fixed header, so log settings in the user's config can't change
+            // what `patch-id` reads.
+            "--format=commit %H",
             "--no-merges",
             "--no-color",
             "--no-ext-diff",
             "--no-textconv",
+            "--no-renames",
+            // `patch-id` hashes binary changes by their full blob IDs.
             "--full-index",
-            "--binary",
             range,
         ],
         &[],
@@ -285,8 +289,13 @@ fn classify<'a>(
     for path in paths.iter().map(String::as_str) {
         match fs::symlink_metadata(worktree.join(path)) {
             Ok(meta) if meta.is_symlink() => links.push(path),
-            // `--stdin-paths` reads one path per line.
-            Ok(meta) if meta.is_file() && !path.contains('\n') => regular.push(path),
+            // `--stdin-paths` reads one path per line, unquotes a leading `"`
+            // and drops a trailing `\r`, so such names would hash another file.
+            Ok(meta)
+                if meta.is_file() && !path.contains(['\n', '\r']) && !path.starts_with('"') =>
+            {
+                regular.push(path)
+            }
             _ => unknown.push(path),
         }
     }

@@ -234,8 +234,8 @@ fn authored_subjects(worktree: &Path, range: &str) -> Result<HashMap<String, (St
 }
 
 /// Whether `origin/<branch>` exists, is merged into `upstream` and has commits
-/// of its own since HEAD split off from `upstream`. A remote branch that was
-/// pushed before any work and never moved doesn't count.
+/// HEAD lacks. A remote branch that was pushed before any work and never moved
+/// doesn't count.
 pub fn remote_branch_merged(worktree: &Path, branch: &str, upstream: &str) -> Result<bool> {
     let remote = format!("refs/remotes/origin/{branch}");
     // Also fails when the remote branch doesn't exist.
@@ -243,12 +243,8 @@ pub fn remote_branch_merged(worktree: &Path, branch: &str, upstream: &str) -> Re
     if !output(worktree, &args, &[], None)?.status.success() {
         return Ok(false);
     }
-    let base = output(worktree, &["merge-base", upstream, "HEAD"], &[], None)?;
-    if !base.status.success() {
-        return Ok(false);
-    }
-    let base = String::from_utf8_lossy(&base.stdout).trim().to_string();
-    let own = git(worktree, &["rev-list", "--count", &remote, "--not", &base])?;
+    // Commits HEAD shares with a branch inside `upstream` are common history.
+    let own = git(worktree, &["rev-list", "--count", &remote, "--not", "HEAD"])?;
     Ok(own != "0")
 }
 

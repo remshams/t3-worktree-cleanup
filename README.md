@@ -2,7 +2,9 @@
 
 Deletes [T3 Code](https://github.com/pingdotgg/t3code) worktrees whose threads
 have had no activity for a given period (default 4 days), together with their
-local branches.
+local branches. It also deletes other inactive git worktrees of the same
+repositories, such as ones Claude Code or `git worktree add` created, and of
+repositories you name with `--repo`.
 
 T3's built-in storage cleanup keeps a worktree forever when several threads
 share it, for example after a fork or when a second thread is started in the
@@ -21,7 +23,7 @@ run it there, for example over SSH.
 ## Usage
 
 ```sh
-t3-worktree-cleanup plan [--older-than 4d] [--project <title|id|root>]... [--base-dir ~/.t3]
+t3-worktree-cleanup plan [--older-than 4d] [--project <title|id|root>]... [--repo <path>]... [--base-dir ~/.t3]
 t3-worktree-cleanup apply [same options] [--force] [<worktree path>...]
 ```
 
@@ -37,14 +39,23 @@ not run.
 | `apply` | Every candidate older than the cutoff; skipped ones are reported |
 | `apply --force` | Every worktree older than the cutoff, including skipped and orphaned ones |
 
-`--older-than`, `--project` and `--base-dir` select the worktrees as for `plan`.
+`--older-than`, `--project`, `--repo` and `--base-dir` select the worktrees as for `plan`.
 Recent worktrees are never deleted, not even with `--force`.
 
 - **Activity** uses T3's own clock: thread creation, the latest user message and
   the latest run request, start or completion. Renaming, settling or opening a
   thread doesn't count.
-- **Local changes**: uncommitted, untracked and ignored files don't block
-  deletion and are deleted with the worktree. That includes nested git
+- **Worktrees without threads**: the tool runs `git worktree list` in every T3
+  project's repository and in each `--repo`. Linked worktrees that no thread
+  uses appear with `origin: "git"`; the others have `origin: "t3"`. Their
+  activity is the newest of their HEAD reflog and index modification times and
+  HEAD's commit date. Uncommitted and untracked files keep them unless
+  `--force` is given; ignored files don't. The main worktree is never deleted.
+  Directories aren't scanned for repositories.
+- **Locked worktrees** (`git worktree lock`) are always skipped, even with
+  `--force`.
+- **Local changes**: in a T3 worktree, uncommitted, untracked and ignored files
+  don't block deletion and are deleted with the worktree. That includes nested git
   repositories and submodules, with any commits in them that no remote has.
 - **Fetch**: both commands first run `git fetch --all --prune` once for each
   repository that has inactive, non-orphaned worktrees in the selection. Other
@@ -96,7 +107,7 @@ Recent worktrees are never deleted, not even with `--force`.
   the branch is gone. Start a new thread instead.
 
 The base directory defaults to `$T3CODE_HOME`, then `~/.t3`. The tool only
-reads `<base>/userdata/statev2.sqlite`.
+reads `<base>/userdata/statev2.sqlite` from T3.
 
 ## Agent skill
 

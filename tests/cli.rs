@@ -1963,6 +1963,29 @@ fn repo_that_is_not_a_repository_is_an_error() {
 }
 
 #[test]
+fn project_filter_matches_every_project_of_a_git_worktree() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    std::fs::create_dir(root.join("app")).unwrap();
+    fixture
+        .db
+        .execute(
+            "INSERT INTO projection_projects VALUES ('p2', 'app', ?1)",
+            params![root.join("app").to_str().unwrap()],
+        )
+        .unwrap();
+    manual_worktree(&root, &fixture.dir.path().join("manual"));
+
+    let (_, plan) = fixture.run(&["plan", "--older-than", "0h", "--project", "p2"]);
+
+    assert_eq!(
+        statuses(&plan["worktrees"]),
+        [("manual".into(), "candidate".into())]
+    );
+    assert_eq!(plan["worktrees"][0]["project"], "demo");
+}
+
+#[test]
 fn project_roots_that_are_not_repositories_are_skipped() {
     let fixture = Fixture::new();
     fixture

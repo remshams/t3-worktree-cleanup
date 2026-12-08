@@ -87,3 +87,20 @@ pub fn read_threads(base_dir: &Path) -> Result<Vec<ThreadRow>> {
     })
     .collect()
 }
+
+/// Folders under `<base>/worktrees/<project>/`, where T3 creates worktrees.
+pub fn worktree_folders(base_dir: &Path) -> Vec<PathBuf> {
+    let subdirs = |dir: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .collect()
+    };
+    subdirs(&base_dir.join("worktrees"))
+        .iter()
+        .flat_map(|project| subdirs(project))
+        .collect()
+}

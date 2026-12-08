@@ -1,4 +1,4 @@
-# 0008: apply every inactive worktree when no paths are given
+# 0009: apply every inactive worktree when no paths are given
 
 ## Status
 

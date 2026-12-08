@@ -869,15 +869,42 @@ fn orphan_falls_back_to_the_project_root() {
 #[test]
 fn orphan_git_file_outside_a_dot_git_directory_names_no_repository() {
     let fixture = Fixture::new();
-    let odd = fixture.dir.path().join("t3/worktrees/odd/odd");
-    std::fs::create_dir_all(&odd).unwrap();
-    // Three levels up is the `demo` repository, but the path isn't `.git/worktrees/<name>`.
-    let git_dir = fixture.root().join("bare/worktrees/odd");
-    std::fs::write(odd.join(".git"), format!("gitdir: {}", git_dir.display())).unwrap();
+    // Both paths lead back to the `demo` repository, but neither is
+    // `.git/worktrees/<name>`.
+    for (name, git_dir) in [
+        ("bare", "bare/worktrees/odd"),
+        ("module", ".git/modules/odd"),
+    ] {
+        let odd = fixture.dir.path().join("t3/worktrees/odd").join(name);
+        std::fs::create_dir_all(&odd).unwrap();
+        let git_dir = fixture.root().join(git_dir);
+        std::fs::write(odd.join(".git"), format!("gitdir: {}", git_dir.display())).unwrap();
 
-    let (_, plan) = fixture.run(&["plan", "--older-than", "0h"]);
+        let (_, plan) = fixture.run(&["plan", "--older-than", "0h"]);
 
-    let entry = Fixture::worktree_entry(&plan, &odd);
-    assert_eq!(entry["status"], "skipped");
-    assert_eq!(entry["projectRoot"], "");
+        let entry = Fixture::worktree_entry(&plan, &odd);
+        assert_eq!(entry["status"], "skipped", "{name}");
+        assert_eq!(entry["projectRoot"], "", "{name}");
+    }
+}
+
+#[test]
+fn orphans_get_no_fetch_error() {
+    let fixture = Fixture::new();
+    let old = fixture.worktree("old");
+    let lost = fixture.worktree("lost");
+    orphan(&fixture, &lost);
+    fixture.thread("t1", &old, OLD);
+    fixture.thread("t2", &lost, OLD);
+    let gone = fixture.dir.path().join("moved.git");
+    git(
+        &fixture.root(),
+        &["remote", "set-url", "origin", gone.to_str().unwrap()],
+    );
+
+    let (_, outcomes) = fixture.run(&["apply", lost.to_str().unwrap(), old.to_str().unwrap()]);
+
+    assert_eq!(outcomes[0]["status"], "deleted");
+    assert_eq!(outcomes[0].get("fetchError"), None);
+    assert!(outcomes[1]["fetchError"].is_string());
 }

@@ -30,7 +30,7 @@ also supersedes one clause of [ADR 0004](0004-read-t3-state-locally.md):
 run from the project's root."
 
 `plan` and `apply` run `git fetch --prune` once per repository with inactive
-worktrees. A failed fetch doesn't stop the run. The checks use the local refs
+worktrees that aren't orphaned. A failed fetch doesn't stop the run. The checks use the local refs
 and the output names the failure.
 
 A worktree's commits are safe when the first of these checks passes:

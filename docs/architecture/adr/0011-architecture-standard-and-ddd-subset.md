@@ -1,4 +1,4 @@
-# 0011: describe the model with a small subset of DDD
+# 0011: describe the architecture with the shared standard and a small DDD subset
 
 ## Status
 
@@ -24,9 +24,17 @@ none. The code had three problems that those terms make visible:
   produces.
 
 [ADR 0002](0002-keep-the-tool-small.md) keeps the tool small, so full DDD with
-layers, ports and repositories would cost more than it saves.
+layers, ports and repositories would cost more than it saves. The developer's
+other projects document their architecture with the shared `architecture-docs`
+standard, which this project didn't follow.
 
 ## Decision
+
+The architecture document follows the `architecture-docs` standard: it lives in
+`docs/architecture/architecture.md` with a generated `architecture.html`, and
+the records move to `docs/architecture/adr/`. This supersedes one clause of
+[ADR 0001](0001-record-architecture-decisions.md): "Record architecture
+decisions as short Markdown ADRs in `docs/adr/`". The records keep their format.
 
 The project uses these DDD terms and no others: ubiquitous language, bounded
 context, adapter, aggregate root, entity, value object, domain service,
@@ -51,7 +59,9 @@ ports, factories, domain events, layered folders or a separate domain crate.
 
 ## Consequences
 
-The architecture document can name each module's role, and readers find the
+Readers who know another project's architecture document find the same
+sections and diagrams here, and the standard's checker keeps them in shape. The
+architecture document can name each module's role, and readers find the
 cleanup rule in one module. Agents that read `projectRoot` from `plan` must read
 `repository`; the agent skill documents the new field. Because domain services
 call git directly, the rule is tested end to end against real repositories

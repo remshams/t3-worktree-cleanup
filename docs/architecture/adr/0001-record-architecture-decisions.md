@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Partially superseded by
+[ADR 0011](0011-architecture-standard-and-ddd-subset.md); all other decisions
+remain accepted.
 
 ## Date
 

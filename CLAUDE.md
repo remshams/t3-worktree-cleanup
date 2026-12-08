@@ -2,8 +2,9 @@
 
 A Rust CLI for developers' coding agents that deletes T3 Code worktrees whose
 threads have been inactive for a while, including worktrees shared by several
-threads, which T3's own cleanup keeps. It reads T3's state database read-only
-and runs git for the deletions.
+threads, which T3's own cleanup keeps. It also deletes inactive git worktrees
+of the same repositories, or of ones given with `--repo`, that no thread uses.
+It reads T3's state database read-only and runs git for the deletions.
 
 Run `cargo run -- --help`. `plan` previews, `apply <path>...` deletes the given
 worktrees and `apply` without paths every one that qualifies; both print JSON.

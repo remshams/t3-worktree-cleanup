@@ -91,6 +91,7 @@ impl Plan {
         now: Timestamp,
     ) -> Plan {
         let cutoff = now - selection.older_than;
+        let t3_folders: BTreeSet<PathBuf> = folders.iter().map(|f| canonical(&f.path)).collect();
         let unused = unused_orphans(&threads, folders);
         let mut groups: BTreeMap<PathBuf, Vec<ThreadRow>> = BTreeMap::new();
         for thread in threads {
@@ -123,8 +124,13 @@ impl Plan {
                     .filter(|w| selected(&w.project, "", &w.project_root)),
             )
             .collect();
-        for worktree in worktrees.iter_mut().filter(|w| w.orphaned) {
-            worktree.project_root = orphan_repository(&worktree.path, &worktree.project_root);
+        for worktree in &mut worktrees {
+            // Only folders in T3's worktrees directory count as orphans, so a
+            // stale checkout elsewhere is never deleted with `remove_dir_all`.
+            worktree.orphaned &= t3_folders.contains(&canonical(&worktree.path));
+            if worktree.orphaned {
+                worktree.project_root = orphan_repository(&worktree.path, &worktree.project_root);
+            }
         }
         let repositories: BTreeSet<PathBuf> = worktrees
             .iter()
@@ -201,6 +207,10 @@ fn fetch(repositories: &BTreeSet<PathBuf>) -> Vec<FetchFailure> {
     })
 }
 
+fn canonical(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 fn is_orphaned(path: &Path) -> bool {
     git::linked_git_dir(path).is_some_and(|git_dir| !git_dir.exists())
 }
@@ -209,7 +219,6 @@ fn is_orphaned(path: &Path) -> bool {
 /// a thread whose worktree sits in the same project folder, and their activity
 /// from the folder's modification time.
 fn unused_orphans(threads: &[ThreadRow], folders: Vec<WorktreeFolder>) -> Vec<Worktree> {
-    let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let used: BTreeSet<PathBuf> = threads
         .iter()
         .map(|t| canonical(&t.worktree_path))

@@ -50,8 +50,9 @@ any path failed and 2 if the tool could not run.
 - **Subject match**: when the patch and tree checks fail, a commit also counts
   as merged if a merged commit has the same subject and author email. That
   covers commits a rebase changed before they were merged, after which main
-  changed the same lines. For a named branch the match must be on
-  `origin/<branch>`, and that branch must be merged into the default branch. If
+  changed the same lines. For a named branch the match must be one of
+  `origin/<branch>`'s own commits (first parent only, so a merge of main into
+  it doesn't count), and that branch must be merged into the default branch. If
   the host deleted it after the merge, the fetch prunes it and the check fails.
   A detached HEAD matches against the default branch's commits since the
   branches split. This is weaker evidence than the other checks: an unrelated

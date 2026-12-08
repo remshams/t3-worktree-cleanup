@@ -4,12 +4,20 @@ use clap::{Args, Parser, Subcommand};
 use jiff::SignedDuration;
 use std::path::PathBuf;
 
-/// Delete T3 Code worktrees whose threads have been inactive for a while.
+/// Delete T3 Code worktrees whose threads have been inactive for a while, and
+/// other inactive git worktrees of the same repositories.
+///
+/// Worktrees that T3 threads use are inactive when their threads are. Linked
+/// worktrees of T3's project repositories, and of repositories given with
+/// `--repo`, that no thread uses take their activity from git: the newest of
+/// their HEAD reflog, their index and HEAD's commit. Their uncommitted and
+/// untracked files keep them unless `apply --force` is given. Locked worktrees
+/// are always kept.
 ///
 /// Run `plan` to preview, then `apply` with the paths to delete, or `apply`
 /// without paths to delete every worktree that qualifies. Both print JSON
 /// and run `git fetch --all --prune` once per repository first. Uncommitted, untracked
-/// and ignored files, including nested repositories, are deleted with the
+/// and ignored files, including nested repositories, are deleted with a T3
 /// worktree. Worktrees with commits that no remote branch has and that aren't
 /// rebase- or squash-merged into the remote default branch, or matched there
 /// by subject and author, are skipped unless `apply --force` is given. Without
@@ -59,6 +67,10 @@ pub struct SelectionArgs {
     /// Only this project, by title, id or root path. Repeatable.
     #[arg(long = "project")]
     pub projects: Vec<String>,
+    /// Also clean up the linked worktrees of this git repository. Repeatable.
+    /// The repositories of T3 projects are always included.
+    #[arg(long = "repo")]
+    pub repositories: Vec<PathBuf>,
     /// T3 home directory. Defaults to $T3CODE_HOME, then ~/.t3.
     #[arg(long)]
     pub base_dir: Option<PathBuf>,

@@ -36,7 +36,7 @@ flowchart TD
    points to missing git metadata join as orphaned worktrees, also when no thread
    uses them. Those take their activity from the folder's modification time. A
    worktree is `recent` if it was active after the cutoff.
-3. `plan` runs `git fetch --prune` once per repository with inactive worktrees, in
+3. `plan` runs `git fetch --prune` once per repository with inactive, non-orphaned worktrees, in
    parallel. A failed fetch lands in `fetchFailures` and the checks use local refs.
 4. An inactive worktree is a `candidate` when its commits are on a remote branch,
    or merged into `origin/<default>` by patch (`git cherry`) or by tree

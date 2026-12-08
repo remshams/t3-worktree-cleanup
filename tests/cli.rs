@@ -1050,3 +1050,142 @@ fn a_local_branch_named_like_the_upstream_does_not_shadow_it() {
 
     assert_eq!(entry["status"], "skipped");
 }
+
+#[test]
+fn a_whitespace_only_difference_fails_the_patch_check() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    commit(&root, "greeting.py", "x = 'hello'\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    let spaced = fixture.worktree("spaced");
+    commit(&spaced, "greeting.py", "x = 'hello world'\n");
+    git(&spaced, &["push", "--quiet", "origin", "spaced"]);
+    // Upstream got the same change without the space.
+    commit(&root, "greeting.py", "x = 'helloworld'\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    fixture.delete_remote_branch("spaced");
+    fixture.thread("t1", &spaced, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}
+
+#[test]
+fn branches_on_other_remotes_are_fetched_too() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let backup = fixture.dir.path().join("backup.git");
+    git(
+        fixture.dir.path(),
+        &["init", "--quiet", "--bare", backup.to_str().unwrap()],
+    );
+    git(
+        &root,
+        &["remote", "add", "backup", backup.to_str().unwrap()],
+    );
+    let saved = fixture.worktree("saved");
+    commit(&saved, "a.txt", "a\n");
+    git(&saved, &["push", "--quiet", "backup", "saved"]);
+    git(&root, &["fetch", "--quiet", "backup"]);
+    git(&backup, &["branch", "-D", "saved"]);
+    fixture.thread("t1", &saved, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}
+
+#[test]
+fn shallow_clone_without_a_merge_base_fails_the_check() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    commit(&root, "b.txt", "b\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    let origin = format!("file://{}", fixture.origin().display());
+    git(
+        fixture.dir.path(),
+        &["clone", "--quiet", "--depth", "1", &origin, "shallow"],
+    );
+    let shallow = fixture.dir.path().join("shallow");
+    git(&shallow, &["config", "user.email", "test@example.com"]);
+    git(&shallow, &["config", "user.name", "Test"]);
+    let topic = fixture.dir.path().join("t3/worktrees/demo/topic");
+    git(
+        &shallow,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "topic",
+            topic.to_str().unwrap(),
+        ],
+    );
+    commit(&topic, "c.txt", "c\n");
+    // Rewrite main so its new tip doesn't descend from the shallow boundary.
+    git(&root, &["reset", "--quiet", "--hard", "HEAD~1"]);
+    commit(&root, "d.txt", "d\n");
+    git(&root, &["push", "--quiet", "--force", "origin", "main"]);
+    git(&shallow, &["fetch", "--quiet"]);
+    fixture.thread("t1", &topic, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+    assert!(
+        entry["reasons"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("shallow clone without a merge base"),
+        "{entry:#}"
+    );
+}
+
+#[test]
+fn orphan_file_names_with_newlines_or_leading_spaces_stay_intact() {
+    let fixture = Fixture::new();
+    let odd = fixture.worktree("odd");
+    commit(&odd, "a", "known a\n");
+    commit(&odd, "b", "known b\n");
+    git(&odd, &["push", "--quiet", "origin", "odd"]);
+    std::fs::write(odd.join("a\nb"), "unique").unwrap();
+    std::fs::write(odd.join(" a"), "unique too").unwrap();
+    orphan(&fixture, &odd);
+    fixture.thread("t1", &odd, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+    assert!(
+        entry["reasons"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("orphaned worktree; 2 of 4 files"),
+        "{entry:#}"
+    );
+}
+
+#[test]
+fn orphan_with_a_relative_git_dir_is_pruned_after_deletion() {
+    let fixture = Fixture::new();
+    let relative = fixture.worktree("relative");
+    std::fs::write(
+        relative.join(".git"),
+        "gitdir: ../../../../demo/.git/worktrees/relative\n",
+    )
+    .unwrap();
+    orphan(&fixture, &relative);
+    fixture.thread("t1", &relative, OLD);
+    let stale = fixture.worktree("stale");
+    std::fs::remove_dir_all(&stale).unwrap();
+
+    let plan = fixture.plan();
+    let (_, outcomes) = fixture.run(&["apply", relative.to_str().unwrap()]);
+
+    let root = std::fs::canonicalize(fixture.root()).unwrap();
+    assert_eq!(plan["worktrees"][0]["projectRoot"], root.to_str().unwrap());
+    assert_eq!(outcomes[0]["status"], "deleted");
+    let worktrees = git(&fixture.root(), &["worktree", "list", "--porcelain"]);
+    assert!(!worktrees.contains("stale"), "{worktrees}");
+}

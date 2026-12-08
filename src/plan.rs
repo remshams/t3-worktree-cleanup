@@ -53,10 +53,11 @@ pub struct Worktree {
     pub path: PathBuf,
     pub origin: Origin,
     pub project: String,
-    /// T3's project root, canonicalized. For an orphaned worktree, the main repository its
-    /// `.git` file names when that still exists. For a worktree only git
-    /// knows outside T3's projects, its main worktree.
-    pub project_root: PathBuf,
+    /// The worktree's repository, canonicalized: its T3 project's root, or for
+    /// an orphaned worktree the main repository its `.git` file names when that
+    /// still exists. For a worktree only git knows outside T3's projects, the
+    /// repository's main worktree.
+    pub repository: PathBuf,
     pub status: Status,
     pub reasons: Vec<String>,
     /// Why a candidate loses no work, for example `merged into origin/main (patch check)`.
@@ -153,7 +154,7 @@ impl Plan {
             .chain(
                 unused
                     .into_iter()
-                    .filter(|w| selected(&w.project, "", &w.project_root)),
+                    .filter(|w| selected(&w.project, "", &w.repository)),
             )
             .chain(
                 listed
@@ -178,13 +179,13 @@ impl Plan {
             // stale checkout elsewhere is never deleted with `remove_dir_all`.
             worktree.orphaned &= t3_folders.contains(&canonical(&worktree.path));
             if worktree.orphaned {
-                worktree.project_root = orphan_repository(&worktree.path, &worktree.project_root);
+                worktree.repository = orphan_repository(&worktree.path, &worktree.repository);
             }
         }
         let repositories: BTreeSet<PathBuf> = worktrees
             .iter()
             .filter(|w| !w.orphaned && w.kept.is_none() && w.last_activity_at <= cutoff)
-            .map(|w| w.project_root.clone())
+            .map(|w| w.repository.clone())
             .collect();
         let fetch_failures = fetch(&repositories);
         for worktree in &mut worktrees {
@@ -342,7 +343,7 @@ fn from_git(path: &Path, listed: &ListedWorktree, now: Timestamp) -> Worktree {
     worktree.origin = Origin::Git;
     let project = &listed.projects[0];
     worktree.project = project.title.clone();
-    worktree.project_root = project.root.clone();
+    worktree.repository = project.root.clone();
     worktree.last_activity_at = git::last_activity(path).unwrap_or(now);
     worktree
 }
@@ -371,14 +372,14 @@ fn unused_orphans(
             let sibling = threads
                 .iter()
                 .find(|t| canonical(&t.worktree_path).starts_with(&project_dir));
-            let (project, project_root) = sibling.map_or_else(
+            let (project, repository) = sibling.map_or_else(
                 || (folder.project, PathBuf::new()),
                 |t| (t.project_title.clone(), t.project_root.clone()),
             );
             let modified = fs::metadata(&folder.path).and_then(|meta| meta.modified());
             let mut worktree = from_threads(canonical(&folder.path), Vec::new());
             worktree.project = project;
-            worktree.project_root = project_root;
+            worktree.repository = repository;
             worktree.last_activity_at = modified
                 .ok()
                 .and_then(|time| Timestamp::try_from(time).ok())
@@ -389,11 +390,11 @@ fn unused_orphans(
 }
 
 /// The main repository of an orphaned worktree: the one its `.git` file names,
-/// else `project_root`. Neither may exist any more.
-fn orphan_repository(orphan: &Path, project_root: &Path) -> PathBuf {
+/// else `fallback`, its project's repository. Neither may exist any more.
+fn orphan_repository(orphan: &Path, fallback: &Path) -> PathBuf {
     let repository = match git::main_repository(orphan) {
-        Some(named) if git::is_repository(&named) || !git::is_repository(project_root) => named,
-        _ => project_root.to_path_buf(),
+        Some(named) if git::is_repository(&named) || !git::is_repository(fallback) => named,
+        _ => fallback.to_path_buf(),
     };
     // A relative `gitdir:` path goes through the orphan, which `apply` deletes
     // before it prunes.
@@ -407,7 +408,7 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
         .map(|thread| thread.activity_at)
         .max()
         .unwrap_or_default();
-    let (project, project_root) = threads
+    let (project, repository) = threads
         .first()
         .map(|t| (t.project_title.clone(), canonical(&t.project_root)))
         .unwrap_or_default();
@@ -415,7 +416,7 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
     Worktree {
         origin: Origin::T3,
         project,
-        project_root,
+        repository,
         status: Status::Recent,
         reasons: Vec::new(),
         qualified_by: None,
@@ -457,7 +458,7 @@ fn evaluate(worktree: &mut Worktree) {
         worktree.delete_branch = worktree
             .branch
             .as_deref()
-            .is_some_and(|branch| !is_protected(&worktree.project_root, &worktree.path, branch));
+            .is_some_and(|branch| !is_protected(&worktree.repository, &worktree.path, branch));
         commit_verdict(&worktree.path, worktree.branch.as_deref())
             .and_then(|verdict| local_changes_verdict(worktree, verdict))
     };
@@ -644,7 +645,7 @@ const LISTED_FILES: usize = 5;
 /// Whether the main repository has the content of every file in an orphaned
 /// worktree.
 fn orphan_verdict(worktree: &Worktree) -> anyhow::Result<Verdict> {
-    let root = &worktree.project_root;
+    let root = &worktree.repository;
     if !git::is_repository(root) {
         return Ok(Verdict::Unsafe(
             "undecided: orphaned worktree whose main repository no longer exists".into(),

@@ -313,9 +313,7 @@ fn evaluate(worktree: &mut Worktree) {
         worktree.delete_branch = worktree
             .branch
             .as_deref()
-            // The worktree's path, so protection reads the same config as the
-            // merge checks.
-            .is_some_and(|branch| !is_protected(&worktree.path, branch));
+            .is_some_and(|branch| !is_protected(&worktree.project_root, &worktree.path, branch));
         commit_verdict(&worktree.path, worktree.branch.as_deref())
     };
     (worktree.status, worktree.forceable) = match verdict {
@@ -483,11 +481,16 @@ fn list_files(paths: &[String]) -> String {
     listed
 }
 
-fn is_protected(repo: &Path, branch: &str) -> bool {
+/// Whether `branch` must survive deletion. The local default branch counts as
+/// the main checkout or the worktree resolves it, since a per-worktree
+/// `init.defaultBranch` can differ between them.
+fn is_protected(repo: &Path, worktree: &Path, branch: &str) -> bool {
     // `origin/HEAD` protects its branch even when `origin` no longer has it.
     ["main", "master"].contains(&branch)
         || git::remote_head(repo).as_deref() == Some(branch)
-        || git::local_default_branch(repo).as_deref() == Some(branch)
+        || [repo, worktree]
+            .iter()
+            .any(|dir| git::local_default_branch(dir).as_deref() == Some(branch))
 }
 
 fn dir_size(path: &Path) -> u64 {

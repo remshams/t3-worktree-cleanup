@@ -1030,7 +1030,7 @@ fn orphan_without_its_repository_is_undecided_until_forced() {
     assert_eq!(entry["status"], "skipped");
     assert_eq!(entry["project"], "vanished");
     let vanished = fixture.dir.path().join("vanished");
-    assert_eq!(entry["projectRoot"], vanished.to_str().unwrap());
+    assert_eq!(entry["repository"], vanished.to_str().unwrap());
     assert_eq!(
         entry["reasons"],
         serde_json::json!(["undecided: orphaned worktree whose main repository no longer exists"])
@@ -1069,7 +1069,7 @@ fn orphan_uses_the_repository_its_git_file_names() {
     let entry = &fixture.plan()["worktrees"][0];
 
     assert_eq!(entry["status"], "candidate");
-    assert_eq!(entry["projectRoot"], fixture.root().to_str().unwrap());
+    assert_eq!(entry["repository"], fixture.root().to_str().unwrap());
 }
 
 #[test]
@@ -1098,7 +1098,7 @@ fn orphan_falls_back_to_the_project_root() {
     let entry = &fixture.plan()["worktrees"][0];
 
     assert_eq!(entry["status"], "candidate");
-    assert_eq!(entry["projectRoot"], fixture.root().to_str().unwrap());
+    assert_eq!(entry["repository"], fixture.root().to_str().unwrap());
 }
 
 #[test]
@@ -1119,7 +1119,7 @@ fn orphan_git_file_outside_a_dot_git_directory_names_no_repository() {
 
         let entry = Fixture::entry(&plan["worktrees"], &odd);
         assert_eq!(entry["status"], "skipped", "{name}");
-        assert_eq!(entry["projectRoot"], "", "{name}");
+        assert_eq!(entry["repository"], "", "{name}");
     }
 }
 
@@ -1421,7 +1421,7 @@ fn orphan_with_a_relative_git_dir_is_pruned_after_deletion() {
     let (_, outcomes) = fixture.run(&["apply", relative.to_str().unwrap()]);
 
     let root = std::fs::canonicalize(fixture.root()).unwrap();
-    assert_eq!(plan["worktrees"][0]["projectRoot"], root.to_str().unwrap());
+    assert_eq!(plan["worktrees"][0]["repository"], root.to_str().unwrap());
     assert_eq!(outcomes[0]["status"], "deleted");
     let worktrees = git(&fixture.root(), &["worktree", "list", "--porcelain"]);
     assert!(!worktrees.contains("stale"), "{worktrees}");
@@ -1817,7 +1817,7 @@ fn worktree_without_threads_is_found_through_git() {
     assert_eq!(entry["project"], "demo");
     assert_eq!(entry["status"], "candidate");
     assert_eq!(entry["threads"], serde_json::json!([]));
-    assert_eq!(entry["projectRoot"], fixture.root().to_str().unwrap());
+    assert_eq!(entry["repository"], fixture.root().to_str().unwrap());
 }
 
 #[test]

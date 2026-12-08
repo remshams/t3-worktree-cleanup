@@ -57,7 +57,7 @@ pub fn apply(plan: &Plan, paths: &[PathBuf], force: bool) -> Vec<Outcome> {
                 None => outcome(
                     path,
                     OutcomeStatus::Failed,
-                    "not a T3 worktree matching the selection",
+                    "not a worktree matching the selection",
                 ),
                 Some(worktree) => apply_found(plan, worktree, force),
             },

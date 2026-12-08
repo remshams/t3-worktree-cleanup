@@ -38,4 +38,5 @@ commits and code review.
 | [0007](0007-merged-work-and-orphans.md) | Fetch first, treat merged work as safe and handle orphaned worktrees | Partially superseded by [0008](0008-local-upstream-and-subject-match.md) |
 | [0008](0008-local-upstream-and-subject-match.md) | Check merges against the local default branch and match commits by subject | Accepted |
 | [0009](0009-apply-without-paths.md) | Apply every inactive worktree when no paths are given | Accepted |
-| [0010](0010-worktrees-found-through-git.md) | Clean up worktrees that only git knows | Accepted |
+| [0010](0010-worktrees-found-through-git.md) | Clean up worktrees that only git knows | Partially superseded by [0011](0011-small-ddd-subset.md) |
+| [0011](0011-small-ddd-subset.md) | Describe the model with a small subset of DDD | Accepted |

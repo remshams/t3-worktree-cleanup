@@ -48,15 +48,17 @@ any path failed and 2 if the tool could not run.
   `origin/master`. `qualifiedBy` names the check that passed. In a shallow
   clone without a merge base the check fails.
 - **Subject match**: when the patch and tree checks fail, a commit also counts
-  as merged if the default branch has a commit with the same subject and author
-  email since the branches split. That covers commits a rebase changed before
-  they were merged, after which main changed the same lines. A named branch
-  also needs `origin/<branch>` with commits of its own, merged into the default
-  branch. A detached HEAD needs only the subject match. This is weaker evidence
-  than the other checks: an unrelated upstream commit with the same subject and
-  author, such as a second `fix lint`, counts too, and the changes may never have
-  landed. `qualifiedBy` reads `merged into origin/<default> (subject match)`, so
-  check those candidates before you apply.
+  as merged if a merged commit has the same subject and author email. That
+  covers commits a rebase changed before they were merged, after which main
+  changed the same lines. For a named branch the match must be on
+  `origin/<branch>`, and that branch must be merged into the default branch. If
+  the host deleted it after the merge, the fetch prunes it and the check fails.
+  A detached HEAD matches against the default branch's commits since the
+  branches split. This is weaker evidence than the other checks: an unrelated
+  commit with the same subject and author, such as a second `fix lint`, counts
+  too, and the changes may never have landed. `qualifiedBy` reads
+  `merged into origin/<default> (subject match)`, so check those candidates
+  before you apply.
 - **No remote**: in a repository without a remote, the patch, tree and subject
   checks run against the local default branch (`init.defaultBranch`, then
   `main` or `master`). A branch that `main` contains qualifies as
@@ -73,8 +75,9 @@ any path failed and 2 if the tool could not run.
   merged, and orphans with unknown files or no repository. `apply --force`
   deletes them anyway, but not worktrees whose git checks failed.
 - **Branches**: the worktree's checked-out branch is deleted locally, except
-  `main`, `master` and the repository's remote or local default branch. `apply` reports the branch's last commit;
-  `git branch <name> <sha>` restores it until git garbage-collects the commits.
+  `main`, `master` and the repository's remote or local default branch. `apply`
+  reports the branch's last commit; `git branch <name> <sha>` restores it until
+  git garbage-collects the commits.
 - **After deletion** T3 can't recreate the worktree for the old threads, because
   the branch is gone. Start a new thread instead.
 

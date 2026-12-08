@@ -1502,3 +1502,22 @@ fn a_per_worktree_default_branch_is_kept_too() {
     );
     assert_eq!(entry["deleteBranch"], false);
 }
+
+#[test]
+fn a_default_branch_set_only_for_the_main_worktree_is_kept() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let trunk = fixture.worktree("trunk");
+    git(&root, &["remote", "remove", "origin"]);
+    git(&root, &["config", "extensions.worktreeConfig", "true"]);
+    git(
+        &root,
+        &["config", "--worktree", "init.defaultBranch", "trunk"],
+    );
+    fixture.thread("t1", &trunk, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "candidate");
+    assert_eq!(entry["deleteBranch"], false);
+}

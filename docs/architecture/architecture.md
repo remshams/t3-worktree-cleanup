@@ -45,6 +45,8 @@ The code has three bounded contexts. T3's state speaks of threads, projects and
 worktree paths. Git speaks of repositories, refs and linked worktrees. The
 cleanup model in between uses the terms above. `store` and `git` are the adapters
 that translate between them, so T3's table and column names stay in `store`.
+`store` keeps T3's word, a thread's project root; `plan` reads it as the
+worktree's repository.
 
 ## Context
 
@@ -103,11 +105,15 @@ flowchart TD
 - `plan`: the application service both commands share, and the `Plan`
   aggregate root with its `Worktree` entities and `Assessment` value objects. It
   groups threads by worktree, joins the worktrees git lists and orphaned
-  folders, applies the selection and the kept guards, fetches and asks the rule
-  about each inactive worktree. It also defines the JSON plan.
+  folders, detects orphans and picks their repository, applies the selection
+  and the kept guards, fetches and asks the rule about each inactive worktree.
+  It turns the rule's verdict into an `Assessment`, deciding what `--force` may
+  override: kept worktrees and failed checks never. The kept guards stay here
+  because they need the whole git listing, not one worktree. It also defines
+  the JSON plan.
 - `rule`: the cleanup rule as domain services: the merge checks, the orphan
-  check, the local-changes check and branch protection. It knows nothing about
-  the plan.
+  check, the local-changes check for worktrees that aren't T3's, and branch
+  protection. It knows nothing about the plan.
 - `apply`: the application service for `apply`. It selects the requested or all
   inactive worktrees, deletes them, including orphans, and reports one outcome
   per path.
@@ -206,7 +212,8 @@ In detail:
 4. `plan` runs `git fetch --all --prune` once per repository with inactive
    worktrees that are neither orphaned nor kept, in parallel. A failed fetch
    lands in `fetchFailures` and the checks use local refs.
-5. `rule` inspects each other inactive worktree. It is a `candidate` when its
+5. `plan` asks `rule` to inspect each inactive worktree that isn't kept. A
+   worktree that isn't orphaned is a `candidate` when its
    commits are on a remote branch, or merged into `origin/<default>` by patch
    (`git patch-id --verbatim`, like `git cherry` but whitespace-sensitive), by
    tree (`git merge-tree` with a scratch object directory) or by subject match.

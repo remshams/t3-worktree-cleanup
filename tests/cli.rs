@@ -1151,6 +1151,8 @@ fn orphan_file_names_with_newlines_or_leading_spaces_stay_intact() {
     git(&odd, &["push", "--quiet", "origin", "odd"]);
     std::fs::write(odd.join("a\nb"), "unique").unwrap();
     std::fs::write(odd.join(" a"), "unique too").unwrap();
+    std::fs::write(odd.join("\"a\""), "quoted").unwrap();
+    std::fs::write(odd.join("a\r"), "carriage return").unwrap();
     orphan(&fixture, &odd);
     fixture.thread("t1", &odd, OLD);
 
@@ -1161,7 +1163,7 @@ fn orphan_file_names_with_newlines_or_leading_spaces_stay_intact() {
         entry["reasons"][0]
             .as_str()
             .unwrap()
-            .starts_with("orphaned worktree; 2 of 4 files"),
+            .starts_with("orphaned worktree; 4 of 6 files"),
         "{entry:#}"
     );
 }

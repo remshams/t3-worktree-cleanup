@@ -57,7 +57,8 @@ main worktree's folder name; otherwise it is the T3 project's title. Its
 so edits made without running git don't count. Uncommitted or untracked files
 make it `skipped`. Locked worktrees, and worktrees that
 contain one, are `skipped` whatever their origin, and `--force` doesn't
-override that.
+override that. The same holds for a `git` worktree that contains another linked
+worktree: delete the inner one first, then run `plan` again.
 
 ## 2. Show the user
 
@@ -74,12 +75,13 @@ Tell the user that:
   that work needs a new thread;
 - uncommitted, untracked and ignored files (such as `.env`) in a deleted
   worktree are lost, including nested git repositories and submodules with
-  their unpushed commits;
+  their unpushed commits, and for `t3` worktrees the linked worktrees inside
+  them;
 - skipped worktrees have commits that are neither on a remote nor merged,
   have uncommitted or untracked files (`origin: "git"` only), or are orphans
   with files the repository lacks or without a repository (`undecided`).
-  `--force` would delete them, unless the reason is a failed git check or a
-  lock, which `--force` can't override;
+  `--force` would delete them, unless the reason is a failed git check, a
+  lock or a worktree inside, which `--force` can't override;
 - if `fetchFailures` isn't empty, the merge checks for those repositories used
   stale refs;
 - candidates qualified by `subject match` rest on matching commit subjects and
@@ -105,8 +107,9 @@ t3-worktree-cleanup apply [options] --force             # everything older than 
 `apply` without paths deletes every candidate and reports the skipped ones.
 `apply --force` without paths deletes every worktree older than the cutoff,
 including skipped and orphaned ones, losing their unmerged commits and unknown
-files; only locked worktrees and ones that contain them, worktrees whose git
-checks failed and recent ones stay. Use it only
+files; only locked worktrees and ones that contain them, `git` worktrees that
+contain another worktree, worktrees whose git checks failed and recent ones
+stay. Use it only
 when the user explicitly asks to delete everything older than the cutoff.
 Write confirmed paths out literally. Never build the list with a shell variable
 or filter that can come out empty: `apply` with an empty list deletes every

@@ -77,10 +77,10 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
         }
         _ => {}
     }
-    let repo = &worktree.project_root;
     if worktree.orphaned {
         return delete_orphan(worktree);
     }
+    let repo = &worktree.project_root;
     let sha = worktree
         .branch
         .as_deref()
@@ -117,15 +117,19 @@ fn delete_orphan(worktree: &Worktree) -> Outcome {
         return outcome(&worktree.path, OutcomeStatus::Failed, &error.to_string());
     }
     let repo = &worktree.project_root;
-    let pruned = if repo.join(".git").is_dir() {
-        git::prune_worktrees(repo).map_err(|error| error.to_string())
+    let reasons = if git::is_repository(repo) {
+        git::prune_worktrees(repo)
+            .err()
+            .map(|error| error.to_string())
+            .into_iter()
+            .collect()
     } else {
-        Ok(())
+        Vec::new()
     };
     Outcome {
         path: worktree.path.clone(),
         status: OutcomeStatus::Deleted,
-        reasons: pruned.err().into_iter().collect(),
+        reasons,
         branch: None,
         fetch_error: None,
     }

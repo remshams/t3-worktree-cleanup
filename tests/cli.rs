@@ -788,7 +788,11 @@ fn plan_names_the_check_that_qualified_a_candidate() {
     let plan = fixture.plan();
 
     let entry = Fixture::entry(&plan["worktrees"], &pushed);
+    let repository = std::fs::canonicalize(fixture.root()).unwrap();
+    assert_eq!(entry["status"], "candidate");
+    assert_eq!(entry["reasons"], serde_json::json!([]));
     assert_eq!(entry["qualifiedBy"], "all commits are on a remote branch");
+    assert_eq!(entry["repository"], repository.to_str().unwrap());
     assert_eq!(entry["orphaned"], false);
     assert_eq!(plan["fetchFailures"], serde_json::json!([]));
 }

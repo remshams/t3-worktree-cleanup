@@ -33,7 +33,8 @@ first check runs."
 A repository without a remote runs the patch and tree checks against its local
 default branch: the branch `init.defaultBranch` names, else `main` or `master`,
 whichever exists. `qualifiedBy` reads `merged into main (local, no remote;
-patch check)`. A repository that has a remote but no `origin/<default>` still
+patch check)`. The local default branch is protected from deletion like `main`
+and `master`. A repository that has a remote but no `origin/<default>` still
 runs only the first check.
 
 A fourth check, the subject match, runs when the patch and tree checks fail.
@@ -44,7 +45,8 @@ one `git log` each per worktree rather than a `git log --grep` per commit. A
 named branch also needs `origin/<branch>`, which must be an ancestor of the
 default branch and must have commits that the merge base of HEAD and the default
 branch lacks. A remote branch pushed before any work and never moved therefore
-doesn't count. A detached HEAD needs only the subject match. `qualifiedBy` reads
+doesn't count, and without a remote a named branch can't pass the subject
+match. A detached HEAD needs only the subject match. `qualifiedBy` reads
 `merged into origin/<default> (subject match)`. The check is always on.
 
 ## Consequences

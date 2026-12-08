@@ -153,7 +153,7 @@ impl Plan {
                 listed
                     .iter()
                     .filter(|(path, _)| !used.contains(*path) && path.is_dir())
-                    .filter(|(_, w)| selected(&w.project, &w.project_id, &w.project_root))
+                    .filter(|(_, w)| selected(&w.project, &w.project_id, &w.selection_root))
                     .map(|(path, w)| from_git(path, w)),
             )
             .collect();
@@ -251,9 +251,8 @@ struct ListedWorktree {
     repository: PathBuf,
     project: String,
     project_id: String,
-    /// What `--project` matches as the root: T3's project root, else
-    /// `repository`.
-    project_root: PathBuf,
+    /// The root `--project` matches: T3's project root, else `repository`.
+    selection_root: PathBuf,
 }
 
 /// The linked worktrees of the T3 projects' repositories and of
@@ -301,7 +300,7 @@ fn add_listing(
                 repository: repository.clone(),
                 project: title.clone(),
                 project_id: id.clone(),
-                project_root: root.clone(),
+                selection_root: root.clone(),
             });
     }
 }

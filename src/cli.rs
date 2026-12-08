@@ -7,7 +7,7 @@ use std::path::PathBuf;
 /// Delete T3 Code worktrees whose threads have been inactive for a while.
 ///
 /// Run `plan` to preview, then `apply` with the paths to delete. Both print JSON
-/// and run `git fetch --prune` once per repository first. Uncommitted, untracked
+/// and run `git fetch --all --prune` once per repository first. Uncommitted, untracked
 /// and ignored files, including nested repositories, are deleted with the
 /// worktree. Worktrees with commits that no remote branch has and that aren't
 /// rebase- or squash-merged into the remote default branch are skipped unless

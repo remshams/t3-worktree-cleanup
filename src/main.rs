@@ -52,11 +52,17 @@ fn build_plan(args: SelectionArgs) -> Result<Plan> {
         None => default_base_dir()?,
     };
     let threads = store::read_threads(&base_dir)?;
+    let folders = store::worktree_folders(&base_dir);
     let selection = Selection {
         older_than: args.older_than,
         projects: args.projects,
     };
-    Ok(Plan::build(threads, &selection, jiff::Timestamp::now()))
+    Ok(Plan::build(
+        threads,
+        folders,
+        &selection,
+        jiff::Timestamp::now(),
+    ))
 }
 
 fn default_base_dir() -> Result<PathBuf> {

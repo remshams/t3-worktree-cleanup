@@ -55,7 +55,7 @@ pub struct Worktree {
     pub project: String,
     /// T3's project root. For an orphaned worktree, the main repository its
     /// `.git` file names when that still exists. For a worktree only git
-    /// knows, its main worktree.
+    /// knows outside T3's projects, its main worktree.
     pub project_root: PathBuf,
     pub status: Status,
     pub reasons: Vec<String>,
@@ -153,8 +153,8 @@ impl Plan {
                 listed
                     .iter()
                     .filter(|(path, _)| !used.contains(*path) && path.is_dir())
-                    .filter(|(_, w)| selected(&w.project, &w.project_id, &w.selection_root))
-                    .map(|(path, w)| from_git(path, w)),
+                    .filter(|(_, w)| selected(&w.project, &w.project_id, &w.project_root))
+                    .map(|(path, w)| from_git(path, w, now)),
             )
             .collect();
         for worktree in &mut worktrees {
@@ -170,7 +170,7 @@ impl Plan {
         }
         let repositories: BTreeSet<PathBuf> = worktrees
             .iter()
-            .filter(|w| !w.orphaned && w.last_activity_at <= cutoff)
+            .filter(|w| !w.orphaned && w.locked.is_none() && w.last_activity_at <= cutoff)
             .map(|w| w.project_root.clone())
             .collect();
         let fetch_failures = fetch(&repositories);
@@ -219,8 +219,7 @@ impl Plan {
 }
 
 fn matches(project: &str, title: &str, id: &str, root: &Path) -> bool {
-    let canonical = fs::canonicalize(project).unwrap_or_else(|_| PathBuf::from(project));
-    project == title || project == id || canonical == root
+    project == title || project == id || canonical(Path::new(project)) == canonical(root)
 }
 
 /// Fetches every repository in parallel and returns the failures.
@@ -243,21 +242,19 @@ fn fetch(repositories: &BTreeSet<PathBuf>) -> Vec<FetchFailure> {
     })
 }
 
-/// A linked worktree that git lists, with the repository and project it
-/// belongs to.
+/// A linked worktree that git lists, with the project it belongs to.
 struct ListedWorktree {
     locked: Option<String>,
-    /// The main worktree, or the bare repository.
-    repository: PathBuf,
     project: String,
     project_id: String,
-    /// The root `--project` matches: T3's project root, else `repository`.
-    selection_root: PathBuf,
+    /// T3's project root, else the main worktree or the bare repository.
+    project_root: PathBuf,
 }
 
 /// The linked worktrees of the T3 projects' repositories and of
 /// `repositories`, by canonical path. Project roots that aren't git
-/// repositories are skipped; for `repositories` that's an error.
+/// repositories are skipped; for `repositories` that's an error. A project
+/// root or repository that is itself a linked worktree is left out.
 fn linked_worktrees(
     projects: &[ProjectRow],
     repositories: &[PathBuf],
@@ -277,6 +274,13 @@ fn linked_worktrees(
         })?;
         add_listing(&mut listed, listing, None);
     }
+    let roots: BTreeSet<PathBuf> = projects
+        .iter()
+        .map(|project| &project.root)
+        .chain(repositories)
+        .map(|root| canonical(root))
+        .collect();
+    listed.retain(|path, _| !roots.contains(path));
     Ok(listed)
 }
 
@@ -287,20 +291,19 @@ fn add_listing(
     (main, linked): (PathBuf, Vec<git::LinkedWorktree>),
     project: Option<&ProjectRow>,
 ) {
-    let repository = canonical(&main);
+    let main = canonical(&main);
     let (title, id, root) = project.map_or_else(
-        || (folder_name(&repository), String::new(), repository.clone()),
-        |p| (p.title.clone(), p.id.clone(), p.root.clone()),
+        || (folder_name(&main), String::new(), main.clone()),
+        |p| (p.title.clone(), p.id.clone(), canonical(&p.root)),
     );
     for worktree in linked {
         listed
             .entry(canonical(&worktree.path))
             .or_insert_with(|| ListedWorktree {
                 locked: worktree.locked,
-                repository: repository.clone(),
                 project: title.clone(),
                 project_id: id.clone(),
-                selection_root: root.clone(),
+                project_root: root.clone(),
             });
     }
 }
@@ -311,13 +314,14 @@ fn folder_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// A worktree no thread uses. Its activity comes from git's records.
-fn from_git(path: &Path, listed: &ListedWorktree) -> Worktree {
+/// A worktree no thread uses. Its activity comes from git's records; when
+/// they can't be read, it counts as active `now`.
+fn from_git(path: &Path, listed: &ListedWorktree, now: Timestamp) -> Worktree {
     let mut worktree = from_threads(path.to_path_buf(), Vec::new());
     worktree.origin = Origin::Git;
     worktree.project = listed.project.clone();
-    worktree.project_root = listed.repository.clone();
-    worktree.last_activity_at = git::last_activity(path);
+    worktree.project_root = listed.project_root.clone();
+    worktree.last_activity_at = git::last_activity(path).unwrap_or(now);
     worktree
 }
 
@@ -383,7 +387,7 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
         .unwrap_or_default();
     let (project, project_root) = threads
         .first()
-        .map(|t| (t.project_title.clone(), t.project_root.clone()))
+        .map(|t| (t.project_title.clone(), canonical(&t.project_root)))
         .unwrap_or_default();
     let orphaned = is_orphaned(&path);
     Worktree {

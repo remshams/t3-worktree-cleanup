@@ -114,11 +114,11 @@ impl Plan {
         let cutoff = now - selection.older_than;
         let listed = linked_worktrees(projects, &selection.repositories)?;
         let t3_folders: BTreeSet<PathBuf> = folders.iter().map(|f| canonical(&f.path)).collect();
-        let unused = unused_orphans(&threads, folders);
         let used: BTreeSet<PathBuf> = threads
             .iter()
             .map(|t| canonical(&t.worktree_path))
             .collect();
+        let unused = unused_orphans(&threads, &used, folders);
         let mut groups: BTreeMap<PathBuf, Vec<ThreadRow>> = BTreeMap::new();
         for thread in threads {
             groups
@@ -153,7 +153,7 @@ impl Plan {
                 listed
                     .iter()
                     .filter(|(path, _)| !used.contains(*path) && path.is_dir())
-                    .filter(|(_, w)| selected(&w.project, &w.project_id, &w.repository))
+                    .filter(|(_, w)| selected(&w.project, &w.project_id, &w.project_root))
                     .map(|(path, w)| from_git(path, w)),
             )
             .collect();
@@ -251,6 +251,9 @@ struct ListedWorktree {
     repository: PathBuf,
     project: String,
     project_id: String,
+    /// What `--project` matches as the root: T3's project root, else
+    /// `repository`.
+    project_root: PathBuf,
 }
 
 /// The linked worktrees of the T3 projects' repositories and of
@@ -286,9 +289,9 @@ fn add_listing(
     project: Option<&ProjectRow>,
 ) {
     let repository = canonical(&main);
-    let (title, id) = project.map_or_else(
-        || (folder_name(&repository), String::new()),
-        |p| (p.title.clone(), p.id.clone()),
+    let (title, id, root) = project.map_or_else(
+        || (folder_name(&repository), String::new(), repository.clone()),
+        |p| (p.title.clone(), p.id.clone(), p.root.clone()),
     );
     for worktree in linked {
         listed
@@ -298,6 +301,7 @@ fn add_listing(
                 repository: repository.clone(),
                 project: title.clone(),
                 project_id: id.clone(),
+                project_root: root.clone(),
             });
     }
 }
@@ -329,11 +333,11 @@ fn is_orphaned(path: &Path) -> bool {
 /// Orphaned worktree folders that no thread uses. They take their project from
 /// a thread whose worktree sits in the same project folder, and their activity
 /// from the folder's modification time.
-fn unused_orphans(threads: &[ThreadRow], folders: Vec<WorktreeFolder>) -> Vec<Worktree> {
-    let used: BTreeSet<PathBuf> = threads
-        .iter()
-        .map(|t| canonical(&t.worktree_path))
-        .collect();
+fn unused_orphans(
+    threads: &[ThreadRow],
+    used: &BTreeSet<PathBuf>,
+    folders: Vec<WorktreeFolder>,
+) -> Vec<Worktree> {
     folders
         .into_iter()
         .filter(|folder| !used.contains(&canonical(&folder.path)) && is_orphaned(&folder.path))

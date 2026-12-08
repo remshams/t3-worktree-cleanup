@@ -1353,3 +1353,22 @@ fn subject_match_needs_the_same_author_email() {
 
     assert_eq!(entry["status"], "skipped");
 }
+
+#[test]
+fn without_a_remote_the_configured_default_branch_is_kept() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let trunk = fixture.worktree("trunk");
+    git(&root, &["remote", "remove", "origin"]);
+    git(&root, &["config", "init.defaultBranch", "trunk"]);
+    fixture.thread("t1", &trunk, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "candidate");
+    assert_eq!(
+        entry["qualifiedBy"],
+        "merged into trunk (local, no remote; patch check)"
+    );
+    assert_eq!(entry["deleteBranch"], false);
+}

@@ -90,8 +90,8 @@ flowchart TD
   selects the exit code.
 - `src/cli.rs`: arguments, help and `--older-than` parsing.
 - `src/store.rs`: the SQL queries for threads and projects against T3's state
-  database and the listing of T3's worktree folders. It is the only module that knows T3's schema and
-  directory layout.
+  database and the listing of T3's worktree folders. It is the only module
+  that knows T3's schema and directory layout.
 - `src/plan.rs`: grouping, joining the worktrees git lists, fetching, the
   inactivity rule, the merge, local-change, lock and orphan guards and the JSON
   plan.

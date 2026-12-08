@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Partially superseded by [ADR 0007](0007-merged-work-and-orphans.md); all other
+decisions remain accepted.
 
 ## Date
 

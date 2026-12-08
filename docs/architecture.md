@@ -53,7 +53,7 @@ flowchart TD
    or `skipped` and not forceable when a check fails. `qualifiedBy` names the
    check that passed. Uncommitted, untracked and ignored files don't block
    deletion. The checked-out branch is marked for deletion unless it is `main`,
-   `master` or the remote default branch.
+   `master`, the remote default branch or the local default branch.
 5. An orphaned worktree is a `candidate` when the main repository, found through
    the `.git` file or the project root, has the content of every file git
    wouldn't ignore. It is `skipped` with the unknown files listed otherwise, and

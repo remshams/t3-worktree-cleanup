@@ -94,7 +94,7 @@ pub fn read_threads(base_dir: &Path) -> Result<Vec<ThreadRow>> {
 }
 
 /// A T3 project, whose repository may hold worktrees that no thread uses.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ProjectRow {
     pub id: String,
     pub title: String,

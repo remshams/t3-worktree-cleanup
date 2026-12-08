@@ -41,12 +41,14 @@ A worktree's commits are safe when the first of these checks passes:
    that upstream lacks.
 3. `git merge-tree --write-tree origin/<default> HEAD` gives the tree of
    `origin/<default>`, which covers squash merges. A conflict counts as not
-   merged, and so does an unrelated history. The merge writes its objects to a temporary directory, so the
-   repository doesn't change.
+   merged. An unrelated history merges against an empty base, so it counts as
+   merged only when every file of HEAD is unchanged upstream. The merge writes
+   its objects to a temporary directory, so the repository doesn't change.
 
 `<default>` comes from `origin/HEAD`, then `origin/main` or `origin/master`,
-skipping refs that don't exist. Without any of them only the first check runs. The plan names the passing check
-in `qualifiedBy`.
+skipping refs that don't exist. Without any of them only the first check runs.
+The plan names the passing check in `qualifiedBy`. The branch `origin/HEAD`
+names stays protected from deletion even when the remote no longer has it.
 
 An orphaned worktree is a folder in `<T3 home>/worktrees/<project>/` whose
 `.git` file points to a missing git directory, whether or not a thread uses it.

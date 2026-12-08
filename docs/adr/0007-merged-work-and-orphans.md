@@ -1,0 +1,69 @@
+# 0007: fetch first, treat merged work as safe and handle orphaned worktrees
+
+## Status
+
+Accepted
+
+## Date
+
+2026-12-08
+
+## Context
+
+On a real run, `plan --older-than 7d` found 2 candidates and skipped 32
+worktrees. Most skipped ones were already merged. The unpushed-commit guard runs
+`git rev-list HEAD --not --remotes`, so a branch that was squash- or
+rebase-merged and then deleted on the remote looks like unpushed work. Stale
+remote-tracking refs make the result depend on when the user last fetched.
+
+Some folders under `<T3 home>/worktrees` point to git metadata that no longer
+exists, for example after the main repository's `.git/worktrees/<name>` was
+removed. One such folder held 11 GB and no thread used it. Every git command in
+it fails, so the tool reported a failed check that `--force` can't override.
+
+## Decision
+
+This record supersedes one clause of [ADR 0006](0006-delete-local-changes.md):
+"Commits that no remote branch contains still make a worktree `skipped`". It
+also supersedes one clause of [ADR 0004](0004-read-t3-state-locally.md):
+"Change the filesystem only through `git worktree remove` and `git branch -D`,
+run from the project's root."
+
+`plan` and `apply` run `git fetch --prune` once per repository with inactive
+worktrees. A failed fetch doesn't stop the run. The checks use the local refs
+and the output names the failure.
+
+A worktree's commits are safe when the first of these checks passes:
+
+1. No commit on HEAD is missing from the remote-tracking branches.
+2. `git cherry origin/<default> HEAD` finds every patch upstream, which covers
+   rebase merges.
+3. `git merge-tree --write-tree origin/<default> HEAD` gives the tree of
+   `origin/<default>`, which covers squash merges. A conflict counts as not
+   merged. The merge writes its objects to a temporary directory, so the
+   repository doesn't change.
+
+`<default>` comes from `origin/HEAD`, then `origin/main` or `origin/master`.
+Without any of them only the first check runs. The plan names the passing check
+in `qualifiedBy`.
+
+An orphaned worktree is a folder whose `.git` file points to a missing git
+directory, whether or not a thread uses it. When the main repository still
+exists, the tool hashes every file git wouldn't ignore without writing objects
+and looks the hashes up in the repository. The orphan is a candidate when every
+file is there, and skipped with the unknown files listed otherwise. Without the
+main repository it is skipped as undecided. `--force` can delete both. `apply`
+deletes an orphan by removing its folder, then runs `git worktree prune` in the
+main repository if it exists.
+
+## Consequences
+
+Merged branches become candidates without `--force`. The plan needs network
+access to be accurate and takes longer, about a second per repository plus
+5 to 40 ms per check and worktree. Fetching changes the repository's
+remote-tracking refs, the one change outside deletions. A squash-merged branch
+whose lines main changed later conflicts in the tree check and stays skipped. A
+merge into a branch other than the default branch isn't recognized. File
+hashes skip clean filters such as Git LFS or line-ending conversion, so such
+files in an orphan count as unknown. The orphan check ignores ignored files,
+like the rest of the tool.

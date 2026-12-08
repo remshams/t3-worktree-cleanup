@@ -24,6 +24,13 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
+/// Writes `content` to `file` in `dir` and commits it.
+fn commit(dir: &Path, file: &str, content: &str) {
+    std::fs::write(dir.join(file), content).unwrap();
+    git(dir, &["add", file]);
+    git(dir, &["commit", "--quiet", "-m", file]);
+}
+
 struct Fixture {
     dir: TempDir,
     db: Connection,
@@ -225,10 +232,7 @@ fn plan_skips_only_worktrees_with_unpushed_commits() {
     let dirty = fixture.worktree("dirty");
     let unpushed = fixture.worktree("unpushed");
     std::fs::write(dirty.join("notes.txt"), "draft").unwrap();
-    git(
-        &unpushed,
-        &["commit", "--quiet", "--allow-empty", "-m", "local"],
-    );
+    commit(&unpushed, "local.txt", "local");
     fixture.thread("t1", &dirty, OLD);
     fixture.thread("t2", &unpushed, OLD);
 
@@ -249,7 +253,7 @@ fn plan_skips_only_worktrees_with_unpushed_commits() {
         status(&unpushed),
         (
             "skipped".into(),
-            serde_json::json!(["1 commit not on any remote"])
+            serde_json::json!(["1 commit not on any remote and not merged into origin/main"])
         )
     );
 }
@@ -351,10 +355,7 @@ fn apply_deletes_uncommitted_and_untracked_files() {
 fn apply_skips_unpushed_commits_unless_forced() {
     let fixture = Fixture::new();
     let unpushed = fixture.worktree("unpushed");
-    git(
-        &unpushed,
-        &["commit", "--quiet", "--allow-empty", "-m", "local"],
-    );
+    commit(&unpushed, "local.txt", "local");
     fixture.thread("t1", &unpushed, OLD);
 
     let (code, outcomes) = fixture.run(&["apply", unpushed.to_str().unwrap()]);
@@ -476,7 +477,12 @@ fn force_does_not_override_failed_checks() {
     let fixture = Fixture::new();
     let broken = fixture.dir.path().join("t3/worktrees/demo/broken");
     std::fs::create_dir_all(&broken).unwrap();
-    std::fs::write(broken.join(".git"), "gitdir: /nowhere").unwrap();
+    // The metadata exists but isn't a git directory, so the checks fail.
+    std::fs::write(
+        broken.join(".git"),
+        format!("gitdir: {}", fixture.dir.path().display()),
+    )
+    .unwrap();
     fixture.thread("t1", &broken, OLD);
 
     let (code, outcomes) = fixture.run(&["apply", "--force", broken.to_str().unwrap()]);
@@ -517,4 +523,272 @@ fn project_filter_keeps_activity_from_other_projects() {
 
     assert_eq!(plan["candidates"], 0);
     assert_eq!(plan["recent"], 1);
+}
+
+impl Fixture {
+    fn origin(&self) -> PathBuf {
+        self.dir.path().join("origin.git")
+    }
+
+    /// Deletes `branch` on the origin only, as a merged PR does, so the local
+    /// clone keeps a stale `origin/<branch>` until it fetches with `--prune`.
+    fn delete_remote_branch(&self, branch: &str) {
+        git(&self.origin(), &["branch", "-D", branch]);
+    }
+
+    fn worktree_entry<'a>(plan: &'a Value, path: &Path) -> &'a Value {
+        plan["worktrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["path"] == path.to_str().unwrap())
+            .unwrap_or_else(|| panic!("{} not in {plan:#}", path.display()))
+    }
+}
+
+#[test]
+fn plan_names_the_check_that_qualified_a_candidate() {
+    let fixture = Fixture::new();
+    let pushed = fixture.worktree("pushed");
+    fixture.thread("t1", &pushed, OLD);
+
+    let plan = fixture.plan();
+
+    let entry = Fixture::worktree_entry(&plan, &pushed);
+    assert_eq!(entry["qualifiedBy"], "all commits are on a remote branch");
+    assert_eq!(entry["orphaned"], false);
+    assert_eq!(plan["fetchFailures"], serde_json::json!([]));
+}
+
+#[test]
+fn rebase_merged_branch_is_a_candidate_after_its_remote_branch_is_deleted() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    commit(&root, "file.txt", "one\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    let rebased = fixture.worktree("rebased");
+    commit(&rebased, "file.txt", "two\n");
+    git(&rebased, &["push", "--quiet", "origin", "rebased"]);
+    // Rebase merge onto a newer main, then a later change to the same line.
+    commit(&root, "other.txt", "other\n");
+    git(&root, &["cherry-pick", "rebased"]);
+    commit(&root, "file.txt", "three\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    fixture.delete_remote_branch("rebased");
+    fixture.thread("t1", &rebased, OLD);
+
+    let plan = fixture.plan();
+
+    let entry = Fixture::worktree_entry(&plan, &rebased);
+    assert_eq!(entry["status"], "candidate");
+    assert_eq!(
+        entry["qualifiedBy"],
+        "merged into origin/main (patch check)"
+    );
+    assert_eq!(
+        git(&root, &["branch", "--remotes", "--list", "origin/rebased"]),
+        ""
+    );
+}
+
+#[test]
+fn squash_merged_branch_is_a_candidate_and_the_check_writes_no_objects() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let squashed = fixture.worktree("squashed");
+    commit(&squashed, "a.txt", "a\n");
+    commit(&squashed, "b.txt", "b\n");
+    git(&squashed, &["push", "--quiet", "origin", "squashed"]);
+    git(&root, &["merge", "--quiet", "--squash", "squashed"]);
+    git(&root, &["commit", "--quiet", "-m", "squash"]);
+    commit(&root, "later.txt", "later\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    fixture.delete_remote_branch("squashed");
+    fixture.thread("t1", &squashed, OLD);
+    let objects = || git(&root, &["count-objects"]);
+    let before = objects();
+
+    let plan = fixture.plan();
+
+    let entry = Fixture::worktree_entry(&plan, &squashed);
+    assert_eq!(entry["status"], "candidate");
+    assert_eq!(entry["qualifiedBy"], "merged into origin/main (tree check)");
+    assert_eq!(objects(), before);
+}
+
+#[test]
+fn diverged_branch_stays_skipped_without_origin_head() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    commit(&root, "file.txt", "one\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    let diverged = fixture.worktree("diverged");
+    commit(&diverged, "file.txt", "branch\n");
+    commit(&root, "file.txt", "main\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    git(&root, &["remote", "set-head", "origin", "--delete"]);
+    fixture.thread("t1", &diverged, OLD);
+
+    let plan = fixture.plan();
+
+    let entry = Fixture::worktree_entry(&plan, &diverged);
+    assert_eq!(entry["status"], "skipped");
+    assert_eq!(
+        entry["reasons"],
+        serde_json::json!(["1 commit not on any remote and not merged into origin/main"])
+    );
+    assert_eq!(entry["qualifiedBy"], Value::Null);
+}
+
+#[test]
+fn unpushed_commits_without_a_default_branch_are_skipped() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let local = fixture.worktree("local");
+    commit(&local, "a.txt", "a\n");
+    commit(&local, "b.txt", "b\n");
+    // After the fetch, the origin has neither HEAD nor `main` or `master`.
+    let origin = fixture.origin();
+    git(&origin, &["branch", "-m", "main", "trunk"]);
+    git(&origin, &["symbolic-ref", "HEAD", "refs/heads/none"]);
+    git(&root, &["remote", "set-head", "origin", "--delete"]);
+    fixture.thread("t1", &local, OLD);
+
+    let plan = fixture.plan();
+
+    let entry = &plan["worktrees"][0];
+    assert_eq!(
+        entry["reasons"],
+        serde_json::json!(["2 commits not on any remote"])
+    );
+}
+
+#[test]
+fn failed_fetch_uses_local_refs_and_is_reported() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let old = fixture.worktree("old");
+    fixture.thread("t1", &old, OLD);
+    let gone = fixture.dir.path().join("moved.git");
+    git(
+        &root,
+        &["remote", "set-url", "origin", gone.to_str().unwrap()],
+    );
+
+    let plan = fixture.plan();
+
+    assert_eq!(plan["candidates"], 1);
+    let failure = &plan["fetchFailures"][0];
+    assert_eq!(failure["repository"], root.to_str().unwrap());
+    assert!(failure["error"].as_str().unwrap().contains("git fetch"));
+    let (code, outcomes) = fixture.run(&["apply", old.to_str().unwrap()]);
+    assert_eq!(code, 0);
+    assert_eq!(outcomes[0]["status"], "deleted");
+    assert!(
+        outcomes[0]["fetchError"]
+            .as_str()
+            .unwrap()
+            .contains("git fetch")
+    );
+}
+
+/// Deletes the worktree's metadata in the main repository, so its `.git` file
+/// points nowhere.
+fn orphan(fixture: &Fixture, worktree: &Path) {
+    let name = worktree.file_name().unwrap().to_str().unwrap();
+    std::fs::remove_dir_all(fixture.root().join(".git/worktrees").join(name)).unwrap();
+}
+
+#[test]
+fn orphan_whose_files_are_all_in_the_repository_is_a_candidate() {
+    let fixture = Fixture::new();
+    let lost = fixture.worktree("lost");
+    commit(&lost, ".gitignore", "*.log\n");
+    commit(&lost, "file.txt", "content\n");
+    std::os::unix::fs::symlink("file.txt", lost.join("link")).unwrap();
+    git(&lost, &["add", "link"]);
+    git(&lost, &["commit", "--quiet", "-m", "link"]);
+    git(&lost, &["push", "--quiet", "origin", "lost"]);
+    std::fs::write(lost.join("debug.log"), "ignored").unwrap();
+    orphan(&fixture, &lost);
+    fixture.thread("t1", &lost, OLD);
+
+    let plan = fixture.plan();
+
+    let entry = Fixture::worktree_entry(&plan, &lost);
+    assert_eq!(entry["status"], "candidate");
+    assert_eq!(entry["orphaned"], true);
+    assert_eq!(
+        entry["qualifiedBy"],
+        format!(
+            "orphaned worktree; every file exists in {}",
+            fixture.root().display()
+        )
+    );
+    let (code, outcomes) = fixture.run(&["apply", lost.to_str().unwrap()]);
+    assert_eq!(code, 0);
+    assert_eq!(outcomes[0]["status"], "deleted");
+    assert_eq!(outcomes[0]["reasons"], serde_json::json!([]));
+    assert!(!lost.exists());
+}
+
+#[test]
+fn unused_orphan_with_unknown_files_is_skipped() {
+    let fixture = Fixture::new();
+    let used = fixture.worktree("used");
+    fixture.thread("t1", &used, &now());
+    let unused = fixture.worktree("unused");
+    commit(&unused, "file.txt", "content\n");
+    git(&unused, &["push", "--quiet", "origin", "unused"]);
+    for name in ["a", "b", "c", "d", "e", "f"] {
+        std::fs::write(unused.join(format!("{name}.new")), name).unwrap();
+    }
+    git(&unused, &["init", "--quiet", "nested"]);
+    orphan(&fixture, &unused);
+
+    let (_, plan) = fixture.run(&["plan", "--older-than", "0h"]);
+
+    let entry = Fixture::worktree_entry(&plan, &unused);
+    assert_eq!(entry["status"], "skipped");
+    assert_eq!(entry["project"], "demo");
+    assert_eq!(entry["threads"], serde_json::json!([]));
+    assert_eq!(
+        entry["reasons"][0],
+        format!(
+            "orphaned worktree; 7 of 8 files not in {}: a.new, b.new, c.new, d.new, e.new and 2 more",
+            fixture.root().display()
+        )
+    );
+    let (_, plan) = fixture.run(&["plan", "--older-than", "0h", "--project", "other"]);
+    assert_eq!(plan["skipped"], 0);
+    let (_, plan) = fixture.run(&["plan"]);
+    assert_eq!(plan["recent"], 2);
+}
+
+#[test]
+fn orphan_without_its_repository_is_undecided_until_forced() {
+    let fixture = Fixture::new();
+    let stray = fixture.dir.path().join("t3/worktrees/vanished/stray");
+    std::fs::create_dir_all(&stray).unwrap();
+    let git_dir = fixture.dir.path().join("vanished/.git/worktrees/stray");
+    std::fs::write(stray.join(".git"), format!("gitdir: {}", git_dir.display())).unwrap();
+    std::fs::write(stray.join("work.txt"), "work").unwrap();
+
+    let (_, plan) = fixture.run(&["plan", "--older-than", "0h"]);
+
+    let entry = Fixture::worktree_entry(&plan, &stray);
+    assert_eq!(entry["status"], "skipped");
+    assert_eq!(entry["project"], "vanished");
+    assert_eq!(
+        entry["reasons"],
+        serde_json::json!(["undecided: orphaned worktree whose main repository no longer exists"])
+    );
+    assert!(entry["sizeBytes"].as_u64().unwrap() > 0);
+    let path = stray.to_str().unwrap();
+    let (_, outcomes) = fixture.run(&["apply", "--older-than", "0h", path]);
+    assert_eq!(outcomes[0]["status"], "skipped");
+    let (code, outcomes) = fixture.run(&["apply", "--older-than", "0h", "--force", path]);
+    assert_eq!(code, 0);
+    assert_eq!(outcomes[0]["status"], "deleted");
+    assert!(!stray.exists());
 }

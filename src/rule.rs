@@ -1,12 +1,13 @@
-//! The cleanup rule: whether deleting an inactive worktree loses work. These
-//! domain services ask git about the worktree and its repository.
+//! The cleanup rule: whether deleting an inactive worktree loses work, and
+//! which branch may be deleted with it. These domain services ask git about the
+//! worktree and its repository.
 
 use crate::git;
 use std::path::Path;
 
 /// What the rule found for one worktree.
 pub struct Inspection {
-    /// `Err` when a check failed, so the worktree can't be forced.
+    /// `Err` when a check failed.
     pub verdict: anyhow::Result<Verdict>,
     /// Branch checked out in the worktree; `None` for a detached HEAD or an
     /// orphan.

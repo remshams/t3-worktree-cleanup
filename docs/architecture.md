@@ -44,8 +44,8 @@ flowchart TD
    time. `plan` then runs `git worktree list` in every project root that is a
    git repository and in each `--repo`; a `--repo` that can't be listed stops
    the tool. Linked worktrees that no thread uses join with origin `git`.
-   Worktrees that are a project root or a `--repo` path leave the plan,
-   whatever their origin. Their activity is the newest of
+   Worktrees that are or contain a project root or a `--repo` path leave the
+   plan, whatever their origin. Their activity is the newest of
    their HEAD reflog and index modification times and HEAD's committer date,
    or now when none can be read. Worktrees with threads keep their thread activity and
    origin `t3`. A worktree is `recent` if it was active after the cutoff.

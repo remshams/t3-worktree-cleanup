@@ -105,8 +105,9 @@ pub fn worktree_folders(base_dir: &Path) -> Vec<WorktreeFolder> {
             .into_iter()
             .flatten()
             .flatten()
+            // Symlinks are skipped, so deleting an orphan never follows one.
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
             .map(|entry| entry.path())
-            .filter(|path| path.is_dir())
             .collect()
     };
     subdirs(&base_dir.join("worktrees"))

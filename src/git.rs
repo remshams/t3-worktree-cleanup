@@ -1,7 +1,7 @@
 //! Thin wrappers around the git commands the tool runs.
 
 use anyhow::{Result, bail};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Write;
@@ -118,21 +118,59 @@ pub fn default_branch(repo: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Whether `upstream` has a commit with the same patch as every commit on HEAD
-/// that it lacks, as after a rebase merge. Like `git cherry`, but whitespace
-/// counts. Merge commits can hold changes of their own that patches don't
-/// show, so HEAD must have none.
-pub fn patch_merged(worktree: &Path, upstream: &str) -> Result<bool> {
-    let range = format!("{upstream}..HEAD");
-    if git(worktree, &["rev-list", "--count", "--merges", &range])? != "0" {
-        return Ok(false);
-    }
-    let upstream_ids = patch_ids(worktree, &format!("HEAD..{upstream}"))?;
-    Ok(patch_ids(worktree, &range)?.is_subset(&upstream_ids))
+/// Whether `repo` has any remote.
+pub fn has_remote(repo: &Path) -> Result<bool> {
+    Ok(!git(repo, &["remote"])?.is_empty())
 }
 
-/// Whitespace-sensitive patch IDs of the non-merge commits in `range`.
-fn patch_ids(worktree: &Path, range: &str) -> Result<HashSet<String>> {
+/// The local branch `init.defaultBranch` names, else `main` or `master`,
+/// whichever exists first.
+pub fn local_default_branch(repo: &Path) -> Option<String> {
+    let configured = git(repo, &["config", "init.defaultBranch"]).ok();
+    configured
+        .into_iter()
+        .chain(["main".to_string(), "master".to_string()])
+        .find(|name| {
+            let reference = format!("refs/heads/{name}");
+            git(repo, &["rev-parse", "--verify", "--quiet", &reference]).is_ok()
+        })
+}
+
+/// Number of commits on HEAD that `upstream` lacks.
+pub fn missing_commits(worktree: &Path, upstream: &str) -> Result<usize> {
+    Ok(git(
+        worktree,
+        &["rev-list", "--count", &format!("{upstream}..HEAD")],
+    )?
+    .parse()?)
+}
+
+/// Commits on HEAD that `upstream` lacks and for which it has no commit with
+/// the same patch, as after a rebase merge. Like `git cherry`, but whitespace
+/// counts. Merge commits can hold changes of their own that patches don't
+/// show, so every merge commit upstream lacks is unmatched. An empty result
+/// means the patch check passes.
+pub fn unmatched_commits(worktree: &Path, upstream: &str) -> Result<Vec<String>> {
+    let range = format!("{upstream}..HEAD");
+    let merges = git(worktree, &["rev-list", "--merges", &range])?;
+    let upstream_ids: HashSet<String> = patch_ids(worktree, &format!("HEAD..{upstream}"))?
+        .into_iter()
+        .map(|(patch, _)| patch)
+        .collect();
+    let unmatched = patch_ids(worktree, &range)?
+        .into_iter()
+        .filter(|(patch, _)| !upstream_ids.contains(patch))
+        .map(|(_, commit)| commit);
+    Ok(merges
+        .lines()
+        .map(str::to_string)
+        .chain(unmatched)
+        .collect())
+}
+
+/// Whitespace-sensitive patch IDs of the non-merge commits in `range`, each
+/// with its commit. Commits with an empty patch are left out.
+fn patch_ids(worktree: &Path, range: &str) -> Result<Vec<(String, String)>> {
     let log = git_raw(
         worktree,
         &[
@@ -160,9 +198,58 @@ fn patch_ids(worktree: &Path, range: &str) -> Result<HashSet<String>> {
     let ids = git_with(worktree, &["patch-id", "--verbatim"], &[], Some(log))?;
     Ok(ids
         .lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .map(str::to_string)
+        .filter_map(|line| line.split_once(' '))
+        .map(|(patch, commit)| (patch.to_string(), commit.to_string()))
         .collect())
+}
+
+/// Whether `upstream`, since it split off from HEAD, has a commit with the same
+/// subject and author email as each of `commits`, which must be on HEAD.
+/// Weaker evidence than a patch: it holds after a rebase that changed a commit,
+/// but also for an unrelated commit that happens to share both.
+pub fn subjects_merged(worktree: &Path, upstream: &str, commits: &[String]) -> Result<bool> {
+    let upstream_subjects: HashSet<(String, String)> =
+        authored_subjects(worktree, &format!("HEAD..{upstream}"))?
+            .into_values()
+            .collect();
+    let head = authored_subjects(worktree, &format!("{upstream}..HEAD"))?;
+    Ok(commits.iter().all(|commit| {
+        head.get(commit)
+            .is_some_and(|key| upstream_subjects.contains(key))
+    }))
+}
+
+/// Author email, lowercased, and subject of each commit in `range`, by commit.
+fn authored_subjects(worktree: &Path, range: &str) -> Result<HashMap<String, (String, String)>> {
+    let log = git(worktree, &["log", "--format=%H%x00%ae%x00%s", range])?;
+    Ok(log
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\0');
+            let commit = fields.next()?.to_string();
+            let email = fields.next()?.to_lowercase();
+            Some((commit, (email, fields.next()?.to_string())))
+        })
+        .collect())
+}
+
+/// Whether `origin/<branch>` exists, is merged into `upstream` and has commits
+/// of its own since HEAD split off from `upstream`. A remote branch that was
+/// pushed before any work and never moved doesn't count.
+pub fn remote_branch_merged(worktree: &Path, branch: &str, upstream: &str) -> Result<bool> {
+    let remote = format!("refs/remotes/origin/{branch}");
+    // Also fails when the remote branch doesn't exist.
+    let args = ["merge-base", "--is-ancestor", &remote, upstream];
+    if !output(worktree, &args, &[], None)?.status.success() {
+        return Ok(false);
+    }
+    let base = output(worktree, &["merge-base", upstream, "HEAD"], &[], None)?;
+    if !base.status.success() {
+        return Ok(false);
+    }
+    let base = String::from_utf8_lossy(&base.stdout).trim().to_string();
+    let own = git(worktree, &["rev-list", "--count", &remote, "--not", &base])?;
+    Ok(own != "0")
 }
 
 /// Whether `worktree` is a shallow clone in which HEAD and `upstream` have no

@@ -94,15 +94,20 @@ including skipped and orphaned ones, losing their unmerged commits and unknown
 files; only worktrees whose git checks failed and recent ones stay. Use it only
 when the user explicitly asks to delete everything older than the cutoff.
 
-`apply` fetches again, re-checks each worktree and prints one result per worktree with
-`status` (`deleted`, `skipped` or `failed`), `reasons`, `branch` (`name`, `sha`,
-`deleted`, `note`) and, when the repository's fetch failed, `fetchError`.
-Orphans have no `branch`. A forced deletion keeps the `reasons` it was skipped
-for, which say what was lost. A deleted orphan's `reasons` also mention a
-failed `git worktree prune`, if any. Exit code 1 means at least one path failed; 2
-means the tool could not run.
+Without paths, `apply` builds a fresh plan, so a worktree that became inactive
+after the preview is included. Tell the user before running it. If the
+preview had `fetchFailures`, the checks for those repositories may run on stale
+refs again; point this out and let the user choose explicit paths instead.
+
+`apply` fetches again, re-checks each worktree and prints one result per
+worktree with `status` (`deleted`, `skipped` or `failed`), `reasons`, `branch`
+(`name`, `sha`, `deleted`, `note`) and, when the repository's fetch failed,
+`fetchError`. Orphans have no `branch`. A forced deletion keeps the `reasons`
+it was skipped for, which say what was lost. A deleted orphan's `reasons` also
+mention a failed `git worktree prune`, if any. Exit code 1 means at least one
+worktree failed; 2 means the tool could not run.
 
 Report what was deleted and any failures, and for forced deletions what was
-lost. Include each deleted branch with its
-SHA so the user can restore it with `git -C <project root> branch <name> <sha>`
-until git garbage-collects the commits.
+lost. Include each deleted branch with its SHA so the user can restore it with
+`git -C <project root> branch <name> <sha>` until git garbage-collects the
+commits.

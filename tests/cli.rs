@@ -92,7 +92,12 @@ impl Fixture {
 
     /// Adds a worktree on a new branch and pushes it, so it has no unpushed commits.
     fn worktree(&self, name: &str) -> PathBuf {
-        let path = self.dir.path().join("t3/worktrees/demo").join(name);
+        self.worktree_in("demo", name)
+    }
+
+    /// Like `worktree`, in T3's worktree folder `folder` instead of `demo`.
+    fn worktree_in(&self, folder: &str, name: &str) -> PathBuf {
+        let path = self.dir.path().join("t3/worktrees").join(folder).join(name);
         git(
             &self.root(),
             &[
@@ -712,9 +717,16 @@ fn orphan_whose_files_are_all_in_the_repository_is_a_candidate() {
     std::fs::write(lost.join("debug.log"), "ignored").unwrap();
     orphan(&fixture, &lost);
     fixture.thread("t1", &lost, OLD);
+    // A worktree whose folder is gone, which `git worktree prune` forgets.
+    let stale = fixture.worktree("stale");
+    std::fs::remove_dir_all(&stale).unwrap();
 
     let plan = fixture.plan();
 
+    assert_eq!(
+        (plan["candidates"].clone(), plan["recent"].clone()),
+        (1.into(), 0.into())
+    );
     let entry = Fixture::worktree_entry(&plan, &lost);
     assert_eq!(entry["status"], "candidate");
     assert_eq!(entry["orphaned"], true);
@@ -730,14 +742,17 @@ fn orphan_whose_files_are_all_in_the_repository_is_a_candidate() {
     assert_eq!(outcomes[0]["status"], "deleted");
     assert_eq!(outcomes[0]["reasons"], serde_json::json!([]));
     assert!(!lost.exists());
+    let worktrees = git(&fixture.root(), &["worktree", "list", "--porcelain"]);
+    assert!(!worktrees.contains("stale"), "{worktrees}");
 }
 
 #[test]
 fn unused_orphan_with_unknown_files_is_skipped() {
     let fixture = Fixture::new();
-    let used = fixture.worktree("used");
+    // The folder name differs from the project title, which comes from `used`.
+    let used = fixture.worktree_in("checkouts", "used");
     fixture.thread("t1", &used, &now());
-    let unused = fixture.worktree("unused");
+    let unused = fixture.worktree_in("checkouts", "unused");
     commit(&unused, "file.txt", "content\n");
     git(&unused, &["push", "--quiet", "origin", "unused"]);
     for name in ["a", "b", "c", "d", "e", "f"] {
@@ -779,6 +794,8 @@ fn orphan_without_its_repository_is_undecided_until_forced() {
     let entry = Fixture::worktree_entry(&plan, &stray);
     assert_eq!(entry["status"], "skipped");
     assert_eq!(entry["project"], "vanished");
+    let vanished = fixture.dir.path().join("vanished");
+    assert_eq!(entry["projectRoot"], vanished.to_str().unwrap());
     assert_eq!(
         entry["reasons"],
         serde_json::json!(["undecided: orphaned worktree whose main repository no longer exists"])
@@ -791,4 +808,60 @@ fn orphan_without_its_repository_is_undecided_until_forced() {
     assert_eq!(code, 0);
     assert_eq!(outcomes[0]["status"], "deleted");
     assert!(!stray.exists());
+}
+
+#[test]
+fn orphan_uses_the_repository_its_git_file_names() {
+    let fixture = Fixture::new();
+    let lost = fixture.worktree("lost");
+    orphan(&fixture, &lost);
+    fixture
+        .db
+        .execute(
+            "INSERT INTO projection_projects VALUES ('p2', 'moved', '/moved')",
+            [],
+        )
+        .unwrap();
+    let payload = serde_json::json!({ "worktreePath": lost });
+    fixture
+        .db
+        .execute(
+            "INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'p2', 't1', ?1, ?2)",
+            params![OLD, payload.to_string()],
+        )
+        .unwrap();
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "candidate");
+    assert_eq!(entry["projectRoot"], fixture.root().to_str().unwrap());
+}
+
+#[test]
+fn recent_worktrees_are_not_fetched() {
+    let fixture = Fixture::new();
+    let fresh = fixture.worktree("fresh");
+    fixture.thread("t1", &fresh, &now());
+    let gone = fixture.dir.path().join("moved.git");
+    git(
+        &fixture.root(),
+        &["remote", "set-url", "origin", gone.to_str().unwrap()],
+    );
+
+    assert_eq!(fixture.plan()["fetchFailures"], serde_json::json!([]));
+}
+
+#[test]
+fn orphan_falls_back_to_the_project_root() {
+    let fixture = Fixture::new();
+    let moved = fixture.dir.path().join("t3/worktrees/demo/moved");
+    std::fs::create_dir_all(&moved).unwrap();
+    let git_dir = fixture.dir.path().join("elsewhere/.git/worktrees/moved");
+    std::fs::write(moved.join(".git"), format!("gitdir: {}", git_dir.display())).unwrap();
+    fixture.thread("t1", &moved, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "candidate");
+    assert_eq!(entry["projectRoot"], fixture.root().to_str().unwrap());
 }

@@ -44,10 +44,10 @@ flowchart TD
    or merged into `origin/<default>` by patch (`git patch-id --verbatim`, like
    `git cherry` but whitespace-sensitive), by tree
    (`git merge-tree` with a scratch object directory) or by subject match. The
-   subject match accepts the commits the patch check left unmatched when the
-   default branch has a commit with the same subject and author email since the
-   merge base. A named branch also needs a merged `origin/<branch>` with work of
-   its own. In a repository without a remote, the local default branch takes
+   subject match accepts the commits the patch check left unmatched when a
+   merged commit has the same subject and author email: on `origin/<branch>`,
+   which must be merged into the default branch, for a named branch, or on the
+   default branch since the merge base for a detached HEAD. In a repository without a remote, the local default branch takes
    the place of `origin/<default>`, as recorded in
    [ADR 0008](adr/0008-local-upstream-and-subject-match.md). Otherwise it is `skipped`,
    or `skipped` and not forceable when a check fails. `qualifiedBy` names the

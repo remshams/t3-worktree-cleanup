@@ -2,7 +2,7 @@
 //! still qualify.
 
 use crate::git;
-use crate::plan::{Plan, Status, Worktree};
+use crate::plan::{Assessment, Plan, Worktree};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -46,7 +46,7 @@ pub fn apply(plan: &Plan, paths: &[PathBuf], force: bool) -> Vec<Outcome> {
         return plan
             .worktrees
             .iter()
-            .filter(|worktree| worktree.status != Status::Recent)
+            .filter(|worktree| !matches!(worktree.assessment, Assessment::Recent))
             .map(|worktree| apply_found(plan, worktree, force))
             .collect();
     }
@@ -77,22 +77,16 @@ fn apply_found(plan: &Plan, worktree: &Worktree, force: bool) -> Outcome {
 }
 
 fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
-    match worktree.status {
-        Status::Recent => {
+    match &worktree.assessment {
+        Assessment::Recent => {
             return outcome(
                 &worktree.path,
                 OutcomeStatus::Skipped,
                 "active within the selected period",
             );
         }
-        Status::Skipped if !force || !worktree.forceable => {
-            return Outcome {
-                path: worktree.path.clone(),
-                status: OutcomeStatus::Skipped,
-                reasons: worktree.reasons.clone(),
-                branch: None,
-                fetch_error: None,
-            };
+        Assessment::Skipped { reason, forceable } if !force || !forceable => {
+            return outcome(&worktree.path, OutcomeStatus::Skipped, reason);
         }
         _ => {}
     }
@@ -124,7 +118,7 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
         path: worktree.path.clone(),
         status: OutcomeStatus::Deleted,
         // A forced deletion keeps the reasons it was skipped for.
-        reasons: worktree.reasons.clone(),
+        reasons: worktree.assessment.reasons(),
         branch,
         fetch_error: None,
     }
@@ -138,7 +132,7 @@ fn delete_orphan(worktree: &Worktree) -> Outcome {
         return outcome(&worktree.path, OutcomeStatus::Failed, &error.to_string());
     }
     let repo = &worktree.repository;
-    let mut reasons = worktree.reasons.clone();
+    let mut reasons = worktree.assessment.reasons();
     if git::is_repository(repo)
         && let Err(error) = git::prune_worktrees(repo)
     {

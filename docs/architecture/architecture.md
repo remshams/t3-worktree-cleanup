@@ -245,9 +245,9 @@ In detail:
    deletes uncommitted, untracked and ignored files, then `git branch -D`, and
    reports the branch's commit SHA and repository. For an orphan it deletes the
    folder and, if the repository still exists, runs `git worktree prune` there,
-   adding a failed prune to the reasons. Results for worktrees that aren't orphaned carry the
-   repository's `fetchError` if its fetch failed. Orphans never do, because they
-   aren't fetched.
+   adding a failed prune to the reasons. Results for worktrees that aren't
+   orphaned carry the repository's `fetchError` if its fetch failed. Orphans
+   never do, because they aren't fetched.
 
 ## Output and exit codes
 

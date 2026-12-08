@@ -39,23 +39,29 @@ runs only the first check.
 
 A fourth check, the subject match, runs when the patch and tree checks fail.
 Every commit the patch check left unmatched, merge commits included, needs a
-commit on the default branch since the merge base with the same subject and
-the same author email, compared without case. The tool reads both sides with
-one `git log` each per worktree rather than a `git log --grep` per commit. A
-named branch also needs `origin/<branch>`, which must be an ancestor of the
-default branch and must have commits that the merge base of HEAD and the default
-branch lacks. A remote branch pushed before any work and never moved therefore
-doesn't count, and without a remote a named branch can't pass the subject
-match. A detached HEAD needs only the subject match. `qualifiedBy` reads
-`merged into origin/<default> (subject match)`. The check is always on.
+commit with the same subject and the same author email, compared without case.
+For a named branch, the match must come from `origin/<branch>`, which must be
+an ancestor of the default branch, so its commits are on the default branch.
+The tool reads the commits `origin/<branch>` has and HEAD lacks. A remote
+branch pushed before any work and never moved has none, so it can't confirm
+anything. Without a remote, a named branch can't pass the subject match. A
+detached HEAD has no remote branch, so its match comes from the commits the
+default branch has since the merge base. The tool reads each side with one
+`git log` per worktree, not a `git log --grep` per commit. The set depends on
+each worktree's merge base, so it isn't shared across a repository.
+`qualifiedBy` reads `merged into origin/<default> (subject match)`. The check
+is always on.
 
 ## Consequences
 
 The six worktrees from the context become candidates. The subject match is
 weaker evidence than a patch or tree: a commit whose subject and author match an
-unrelated upstream commit counts as merged, even when its changes never landed.
-Generic subjects such as `fix lint` raise that risk, most of all on a detached
-HEAD, where no remote branch confirms the merge. The plan labels such
+unrelated commit counts as merged, even when its changes never landed. Generic
+subjects such as `fix lint` raise that risk, most of all on a detached HEAD,
+which matches against the whole default branch. A named branch matches only
+against its own remote branch. Many hosts delete that branch after the merge,
+and `fetch --prune` then drops `origin/<branch>`, so such branches can't pass
+the subject match. The plan labels such
 candidates, so the user can look before applying. A repository without a remote
 treats its local default branch as the record of merged work, so a worktree
 whose commits are on `main` qualifies even though no other machine has them.

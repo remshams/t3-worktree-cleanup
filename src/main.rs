@@ -2,6 +2,7 @@ mod apply;
 mod cli;
 mod git;
 mod plan;
+mod rule;
 mod store;
 
 use anyhow::{Context, Result};

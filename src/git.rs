@@ -1,6 +1,7 @@
 //! Thin wrappers around the git commands the tool runs.
 
 use anyhow::{Result, bail};
+use jiff::Timestamp;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -445,6 +446,80 @@ fn lines(items: &[impl AsRef<str>]) -> Vec<u8> {
         .map(|item| format!("{}\n", item.as_ref()))
         .collect::<String>()
         .into_bytes()
+}
+
+/// A linked worktree as `git worktree list` reports it.
+#[derive(Debug)]
+pub struct LinkedWorktree {
+    pub path: PathBuf,
+    /// The lock reason, empty when none was given; `None` when not locked.
+    pub locked: Option<String>,
+}
+
+/// The main worktree of `repo`, or the bare repository, and its linked
+/// worktrees, including ones whose folder is gone.
+pub fn list_worktrees(repo: &Path) -> Result<(PathBuf, Vec<LinkedWorktree>)> {
+    let listing = git_raw(repo, &["worktree", "list", "--porcelain", "-z"], &[], None)?;
+    let listing = String::from_utf8_lossy(&listing);
+    // Each attribute ends with NUL, each record with one more.
+    let mut records = listing
+        .split("\0\0")
+        .filter(|record| !record.is_empty())
+        .map(parse_worktree);
+    let Some(main) = records.next() else {
+        bail!("git worktree list printed no main worktree");
+    };
+    Ok((main.path, records.collect()))
+}
+
+fn parse_worktree(record: &str) -> LinkedWorktree {
+    let mut worktree = LinkedWorktree {
+        path: PathBuf::new(),
+        locked: None,
+    };
+    for attribute in record.split('\0') {
+        let (key, value) = attribute.split_once(' ').unwrap_or((attribute, ""));
+        match key {
+            "worktree" => worktree.path = PathBuf::from(value),
+            "locked" => worktree.locked = Some(value.to_string()),
+            _ => {}
+        }
+    }
+    worktree
+}
+
+/// When git last saw `worktree` in use: the newest of its HEAD reflog and index
+/// modification times and HEAD's committer date. The Unix epoch when none can
+/// be read.
+pub fn last_activity(worktree: &Path) -> Timestamp {
+    let git_dir = git(worktree, &["rev-parse", "--absolute-git-dir"]).map(PathBuf::from);
+    let modified = git_dir.iter().flat_map(|dir| {
+        ["logs/HEAD", "index"]
+            .map(|file| fs::metadata(dir.join(file)).and_then(|meta| meta.modified()))
+    });
+    let modified = modified
+        .flatten()
+        .filter_map(|time| Timestamp::try_from(time).ok());
+    let args = ["log", "-1", "--no-show-signature", "--format=%ct", "HEAD"];
+    let committed = git(worktree, &args)
+        .ok()
+        .and_then(|seconds| seconds.parse().ok())
+        .and_then(|seconds| Timestamp::from_second(seconds).ok());
+    modified.chain(committed).max().unwrap_or_default()
+}
+
+/// Number of uncommitted or untracked paths in `worktree`; ignored files don't
+/// count. It doesn't refresh the index, so the check never changes the index
+/// time that `last_activity` reads.
+pub fn local_changes(worktree: &Path) -> Result<usize> {
+    let args = [
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "--untracked-files=normal",
+        "--ignore-submodules=none",
+    ];
+    Ok(git(worktree, &args)?.lines().count())
 }
 
 /// Drops the metadata of worktrees whose folders no longer exist.

@@ -110,8 +110,8 @@ Results go to stdout as JSON. Errors that stop the tool go to stderr. `apply`
 continues after a failed path and reports one result per path, or per inactive
 worktree when no paths are given. Exit codes:
 
-- `0`: success, including skipped paths.
-- `1`: `apply` failed for at least one path.
+- `0`: success, including skipped worktrees.
+- `1`: `apply` failed for at least one worktree.
 - `2`: the tool could not run, for example because the database is missing or
   has an unexpected schema.
 

@@ -4,7 +4,9 @@ t3-worktree-cleanup is a small Rust CLI for developers' coding agents. It delete
 T3 Code worktrees whose threads have been inactive for longer than a limit. It
 reads T3's state database read-only and runs git for every change, as recorded in
 [ADR 0004](adr/0004-read-t3-state-locally.md). It applies its own rule instead of
-T3's cleanup rules, as recorded in [ADR 0005](adr/0005-own-cleanup-rule.md).
+T3's cleanup rules, as recorded in [ADR 0005](adr/0005-own-cleanup-rule.md). It
+also deletes inactive linked worktrees of the same repositories that no thread
+uses, as recorded in [ADR 0010](adr/0010-worktrees-found-through-git.md).
 
 ## Runtime flow
 
@@ -19,9 +21,9 @@ commands, so the user confirms paths or selection options, not a saved plan.
 ```mermaid
 flowchart TD
     Main[main.rs] --> Cli[cli.rs: parse arguments]
-    Main --> Store[store.rs: read threads and worktree folders]
-    Store --> Plan[plan.rs: group by worktree, fetch, apply rule and guards]
-    Plan --> Git[git.rs: fetch, branch, merge checks, orphan files]
+    Main --> Store[store.rs: read threads, projects and worktree folders]
+    Store --> Plan[plan.rs: group by worktree, add git worktrees, fetch, apply rule and guards]
+    Plan --> Git[git.rs: worktree list, activity, fetch, merge checks, local changes, orphan files]
     Plan -->|plan| Output[JSON on stdout]
     Plan -->|apply| Apply[apply.rs: remove worktree, delete branch]
     Apply --> Git
@@ -31,14 +33,20 @@ flowchart TD
 1. `store` reads every thread with a `worktreePath`, including deleted and
    archived threads, with its project and last activity. Activity is the latest
    of thread creation, user message and run request, start and completion times.
-   `store` also lists the folders under `<base>/worktrees/<project>/`.
+   `store` also reads every project and lists the folders under
+   `<base>/worktrees/<project>/`.
 2. `plan` groups threads by worktree path, keeps worktrees with at least one thread
    of the selected projects and drops paths that no longer exist. Threads of other
    projects in a kept worktree still count as activity. Folders in T3's worktrees
    directory whose `.git` file points to missing git metadata join as orphaned
    worktrees, also when no thread uses them. Symlinked folders are skipped.
    Orphans without threads take their activity from the folder's modification
-   time. A worktree is `recent` if it was active after the cutoff.
+   time. `plan` then runs `git worktree list` in every project root that is a
+   git repository and in each `--repo`; a `--repo` that can't be listed stops
+   the tool. Linked worktrees that no thread uses join with origin `git`. Their
+   activity is the newest of their HEAD reflog and index modification times and
+   HEAD's committer date. Worktrees with threads keep their thread activity and
+   origin `t3`. A worktree is `recent` if it was active after the cutoff.
 3. `plan` runs `git fetch --all --prune` once per repository with inactive,
    non-orphaned worktrees, in parallel. A failed fetch lands in `fetchFailures`
    and the checks use local refs.
@@ -55,7 +63,9 @@ flowchart TD
    in [ADR 0008](adr/0008-local-upstream-and-subject-match.md). Otherwise it is
    `skipped`, or `skipped` and not forceable when a check fails. `qualifiedBy`
    names the check that passed. Uncommitted, untracked and ignored files don't block
-   deletion. The checked-out branch is marked for deletion unless it is `main`,
+   deletion of a `t3` worktree. A `git` worktree with uncommitted or untracked
+   files is `skipped`; `git --no-optional-locks status` reads them without
+   refreshing the index. A locked worktree is `skipped` and not forceable. The checked-out branch is marked for deletion unless it is `main`,
    `master`, the remote default branch or the local default branch.
 5. An orphaned worktree is a `candidate` when the main repository, found through
    the `.git` file or the project root, has the content of every file git
@@ -78,15 +88,17 @@ flowchart TD
 - `src/main.rs`: wires the modules together, resolves the T3 home, prints JSON and
   selects the exit code.
 - `src/cli.rs`: arguments, help and `--older-than` parsing.
-- `src/store.rs`: the SQL query against T3's state database and the listing of
-  T3's worktree folders. It is the only module that knows T3's schema and
+- `src/store.rs`: the SQL queries for threads and projects against T3's state
+  database and the listing of T3's worktree folders. It is the only module that knows T3's schema and
   directory layout.
-- `src/plan.rs`: grouping, fetching, the inactivity rule, the merge and orphan
-  guards and the JSON plan.
+- `src/plan.rs`: grouping, joining the worktrees git lists, fetching, the
+  inactivity rule, the merge, local-change, lock and orphan guards and the JSON
+  plan.
 - `src/apply.rs`: selection of the requested or all inactive worktrees, their
   deletion, including orphans, and per-path results.
-- `src/git.rs`: git commands, including the merge checks and the read-only orphan
-  file check. It knows nothing about T3.
+- `src/git.rs`: git commands, including the worktree listing, git activity, the
+  merge checks, the local-change count and the read-only orphan file check. It
+  knows nothing about T3.
 
 Arrows show permitted dependencies.
 

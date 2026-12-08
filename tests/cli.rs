@@ -1372,3 +1372,51 @@ fn without_a_remote_the_configured_default_branch_is_kept() {
     );
     assert_eq!(entry["deleteBranch"], false);
 }
+
+#[test]
+fn subject_match_of_a_named_branch_ignores_commits_only_the_default_branch_has() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let reworded = reworded_branch(&fixture);
+    // Unpushed work whose subject an unrelated commit on main shares.
+    commit(&reworded, "fix.txt", "local fix\n");
+    commit(&root, "fix.txt", "other fix\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}
+
+#[test]
+fn subject_match_needs_a_match_for_merge_commits_too() {
+    let fixture = Fixture::new();
+    let detached = detached_with_upstream_author(&fixture, "Test <test@example.com>");
+    let tree = git(&detached, &["rev-parse", "HEAD^{tree}"]);
+    let side = git(
+        &detached,
+        &["commit-tree", &tree, "-p", "HEAD", "-m", "side"],
+    );
+    git(
+        &detached,
+        &["merge", "--quiet", "--no-ff", "-m", "merge side", &side],
+    );
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}
+
+#[test]
+fn without_a_remote_a_detached_head_can_pass_the_subject_match() {
+    let fixture = Fixture::new();
+    detached_with_upstream_author(&fixture, "Test <test@example.com>");
+    git(&fixture.root(), &["remote", "remove", "origin"]);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(
+        entry["qualifiedBy"],
+        "merged into main (local, no remote; subject match)"
+    );
+}

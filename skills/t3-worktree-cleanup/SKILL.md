@@ -26,7 +26,8 @@ The output is JSON:
   candidates use. Recent worktrees are only counted.
 - `fetchFailures[]`: repositories whose `git fetch --prune` failed, with
   `repository` and `error`. Their checks used the local refs, which may be stale.
-- `worktrees[]`: `path`, `origin` (`t3` or `git`), `project`, `status` (`candidate` or `skipped`),
+- `worktrees[]`: `path`, `origin` (`t3` or `git`), `project`, `repository`
+  (the worktree's main repository), `status` (`candidate` or `skipped`),
   `reasons`, `qualifiedBy`, `orphaned`, `lastActivityAt`, `sizeBytes`,
   `branch`, `deleteBranch` and `threads[]` with `id`, `title`, `settledAt` and
   `lastActivityAt`.
@@ -130,5 +131,5 @@ worktree failed; 2 means the tool could not run.
 
 Report what was deleted and any failures, and for forced deletions what was
 lost. Include each deleted branch with its SHA so the user can restore it with
-`git -C <project root> branch <name> <sha>` until git garbage-collects the
+`git -C <repository> branch <name> <sha>` until git garbage-collects the
 commits.

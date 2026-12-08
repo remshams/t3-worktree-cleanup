@@ -1952,3 +1952,31 @@ fn project_roots_that_are_not_repositories_are_skipped() {
 
     assert_eq!(plan["worktrees"], serde_json::json!([]));
 }
+
+#[test]
+fn a_project_root_or_repo_that_is_a_linked_worktree_is_never_deleted() {
+    let fixture = Fixture::new();
+    let project = manual_worktree(&fixture.root(), &fixture.dir.path().join("project"));
+    let given = manual_worktree(&fixture.root(), &fixture.dir.path().join("given"));
+    manual_worktree(&fixture.root(), &fixture.dir.path().join("other"));
+    fixture
+        .db
+        .execute(
+            "INSERT INTO projection_projects VALUES ('p2', 'project', ?1)",
+            params![project.to_str().unwrap()],
+        )
+        .unwrap();
+
+    let (_, plan) = fixture.run(&[
+        "plan",
+        "--older-than",
+        "0h",
+        "--repo",
+        given.to_str().unwrap(),
+    ]);
+
+    assert_eq!(
+        statuses(&plan["worktrees"]),
+        [("other".into(), "candidate".into())]
+    );
+}

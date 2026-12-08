@@ -161,8 +161,12 @@ pub fn linked_git_dir(worktree: &Path) -> Option<PathBuf> {
 /// `<repo>/.git/worktrees/<name>`. The repository may no longer exist.
 pub fn main_repository(worktree: &Path) -> Option<PathBuf> {
     let git_dir = linked_git_dir(worktree)?;
-    let dot_git = git_dir.parent()?.parent()?;
-    (dot_git.file_name()? == ".git").then(|| dot_git.parent().map(Path::to_path_buf))?
+    let worktrees = git_dir.parent()?;
+    let dot_git = worktrees.parent()?;
+    if worktrees.file_name()? != "worktrees" || dot_git.file_name()? != ".git" {
+        return None;
+    }
+    dot_git.parent().map(Path::to_path_buf)
 }
 
 /// Whether `path` is the root of a non-bare repository.

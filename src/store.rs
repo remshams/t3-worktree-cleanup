@@ -88,8 +88,18 @@ pub fn read_threads(base_dir: &Path) -> Result<Vec<ThreadRow>> {
     .collect()
 }
 
-/// Folders under `<base>/worktrees/<project>/`, where T3 creates worktrees.
-pub fn worktree_folders(base_dir: &Path) -> Vec<PathBuf> {
+/// A folder where T3 created a worktree, `<base>/worktrees/<project>/<name>`.
+#[derive(Debug, Clone)]
+pub struct WorktreeFolder {
+    pub path: PathBuf,
+    /// The `<base>/worktrees/<project>` folder that holds the project's worktrees.
+    pub project_dir: PathBuf,
+    /// The project folder's name.
+    pub project: String,
+}
+
+/// Every folder under `<base>/worktrees/<project>/`.
+pub fn worktree_folders(base_dir: &Path) -> Vec<WorktreeFolder> {
     let subdirs = |dir: &Path| -> Vec<PathBuf> {
         std::fs::read_dir(dir)
             .into_iter()
@@ -100,7 +110,19 @@ pub fn worktree_folders(base_dir: &Path) -> Vec<PathBuf> {
             .collect()
     };
     subdirs(&base_dir.join("worktrees"))
-        .iter()
-        .flat_map(|project| subdirs(project))
+        .into_iter()
+        .flat_map(|project_dir| {
+            let project = project_dir
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            subdirs(&project_dir)
+                .into_iter()
+                .map(move |path| WorktreeFolder {
+                    path,
+                    project_dir: project_dir.clone(),
+                    project: project.clone(),
+                })
+        })
         .collect()
 }

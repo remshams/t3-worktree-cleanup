@@ -301,6 +301,13 @@ fn apply_deletes_the_worktree_and_its_branch() {
     assert_eq!(code, 0);
     assert_eq!(outcomes[0]["status"], "deleted");
     assert_eq!(outcomes[0]["branch"]["name"], "old");
+    assert_eq!(
+        outcomes[0]["branch"]["repository"],
+        std::fs::canonicalize(fixture.root())
+            .unwrap()
+            .to_str()
+            .unwrap()
+    );
     assert_eq!(outcomes[0]["branch"]["sha"], sha.as_str());
     assert_eq!(outcomes[0]["branch"]["deleted"], true);
     assert!(!old.exists());

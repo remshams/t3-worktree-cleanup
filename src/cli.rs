@@ -6,12 +6,15 @@ use std::path::PathBuf;
 
 /// Delete T3 Code worktrees whose threads have been inactive for a while.
 ///
-/// Run `plan` to preview, then `apply` with the paths to delete. Both print JSON.
-/// Uncommitted, untracked and ignored files, including nested repositories, are
-/// deleted with the worktree. Worktrees with unpushed commits are skipped unless
+/// Run `plan` to preview, then `apply` with the paths to delete. Both print JSON
+/// and run `git fetch --prune` once per repository first. Uncommitted, untracked
+/// and ignored files, including nested repositories, are deleted with the
+/// worktree. Worktrees with commits that no remote branch has and that aren't
+/// rebase- or squash-merged into the remote default branch are skipped unless
 /// `apply --force` is given; commits in nested repositories and submodules don't
-/// count. Deleting a worktree also deletes its local branch, except the default
-/// branch.
+/// count. Orphaned worktrees, whose git metadata is gone, qualify when the main
+/// repository has every file's content. Deleting a worktree also deletes its
+/// local branch, except the default branch.
 #[derive(Debug, Parser)]
 #[command(version)]
 pub struct Cli {
@@ -27,7 +30,8 @@ pub enum Command {
     Apply {
         #[command(flatten)]
         selection: SelectionArgs,
-        /// Also delete worktrees with unpushed commits.
+        /// Also delete worktrees with unmerged commits, and orphaned worktrees with
+        /// unknown files or a missing repository.
         #[arg(long)]
         force: bool,
         /// Worktree paths from `plan`.

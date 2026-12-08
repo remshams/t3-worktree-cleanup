@@ -1,18 +1,20 @@
 ---
 name: t3-worktree-cleanup
-description: Find and delete T3 Code worktrees whose threads have been inactive for days, including worktrees shared by several threads. Use when the user asks to clean up, prune or free disk space from T3 worktrees, or asks which T3 worktrees can be deleted.
+description: Find and delete T3 Code worktrees whose threads have been inactive for days, including worktrees shared by several threads, and other inactive git worktrees of the same or named repositories. Use when the user asks to clean up, prune or free disk space from T3 or git worktrees, or asks which worktrees can be deleted.
 ---
 
 # T3 worktree cleanup
 
 `t3-worktree-cleanup` deletes T3 Code worktrees and their local branches when no
-thread using the worktree has had activity for a given period. Always preview,
+thread using the worktree has had activity for a given period. It also deletes
+inactive linked worktrees of T3's project repositories, and of repositories
+passed with `--repo`, that no thread uses. Always preview,
 show the user what will be deleted and get explicit confirmation before `apply`.
 
 ## 1. Preview
 
 ```sh
-t3-worktree-cleanup plan [--older-than 4d] [--project <title|id|root>]...
+t3-worktree-cleanup plan [--older-than 4d] [--project <title|id|root>]... [--repo <path>]...
 ```
 
 Add `--base-dir <dir>` when T3 doesn't use `$T3CODE_HOME` or `~/.t3`. For another
@@ -24,7 +26,7 @@ The output is JSON:
   candidates use. Recent worktrees are only counted.
 - `fetchFailures[]`: repositories whose `git fetch --prune` failed, with
   `repository` and `error`. Their checks used the local refs, which may be stale.
-- `worktrees[]`: `path`, `project`, `status` (`candidate` or `skipped`),
+- `worktrees[]`: `path`, `origin` (`t3` or `git`), `project`, `status` (`candidate` or `skipped`),
   `reasons`, `qualifiedBy`, `orphaned`, `lastActivityAt`, `sizeBytes`,
   `branch`, `deleteBranch` and `threads[]` with `id`, `title`, `settledAt` and
   `lastActivityAt`.
@@ -48,6 +50,12 @@ HEAD matches against the default branch.
 An orphaned worktree (`orphaned: true`) is a folder whose git metadata is gone.
 It may have no threads.
 
+A worktree with `origin: "git"` has no threads; only `git worktree list` knows
+it. Its `lastActivityAt` is the newest of its HEAD reflog, its index and HEAD's
+commit, so edits made without running git don't count. Uncommitted or
+untracked files make it `skipped`. Locked worktrees are `skipped` whatever
+their origin, and `--force` doesn't override that.
+
 ## 2. Show the user
 
 Present a table with one row per worktree: project, worktree folder name,
@@ -57,15 +65,18 @@ worktrees separately with their reasons. State the total size of the candidates.
 Tell the user that:
 
 - the worktree's local branch is deleted too, unless `deleteBranch` is false;
+- worktrees with `origin: "git"` may come from another agent or from the user
+  working by hand; list them separately;
 - the listed threads can't recreate their worktree afterwards, so continuing
   that work needs a new thread;
 - uncommitted, untracked and ignored files (such as `.env`) in a deleted
   worktree are lost, including nested git repositories and submodules with
   their unpushed commits;
-- skipped worktrees have commits that are neither on a remote nor merged, or
-  are orphans with files the repository lacks or without a repository
-  (`undecided`). `--force` would delete them, unless the reason is a failed
-  git check, which `--force` can't override;
+- skipped worktrees have commits that are neither on a remote nor merged,
+  have uncommitted or untracked files (`origin: "git"` only), or are orphans
+  with files the repository lacks or without a repository (`undecided`).
+  `--force` would delete them, unless the reason is a failed git check or a
+  lock, which `--force` can't override;
 - if `fetchFailures` isn't empty, the merge checks for those repositories used
   stale refs;
 - candidates qualified by `subject match` rest on matching commit subjects and
@@ -77,7 +88,7 @@ path and let the user decide.
 
 ## 3. Apply
 
-Pass the same `--older-than`, `--project` and `--base-dir` options as the
+Pass the same `--older-than`, `--project`, `--repo` and `--base-dir` options as the
 preview, and either exactly the confirmed paths or, when the user confirmed
 every candidate, no paths:
 

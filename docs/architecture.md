@@ -8,16 +8,18 @@ T3's cleanup rules, as recorded in [ADR 0005](adr/0005-own-cleanup-rule.md).
 
 ## Runtime flow
 
-Both commands build the same plan. `plan` prints it; `apply` deletes the requested
+Both commands build the same plan, as recorded in
+[ADR 0007](adr/0007-merged-work-and-orphans.md) for merged work and orphaned
+worktrees. `plan` prints it; `apply` deletes the requested
 paths that still qualify in a freshly built plan. Nothing is stored between the
 two commands, so the user confirms paths, not a saved plan.
 
 ```mermaid
 flowchart TD
     Main[main.rs] --> Cli[cli.rs: parse arguments]
-    Main --> Store[store.rs: read threads from statev2.sqlite]
-    Store --> Plan[plan.rs: group by worktree, apply rule and guards]
-    Plan --> Git[git.rs: branch, status, unpushed commits]
+    Main --> Store[store.rs: read threads and worktree folders]
+    Store --> Plan[plan.rs: group by worktree, fetch, apply rule and guards]
+    Plan --> Git[git.rs: fetch, branch, merge checks, orphan files]
     Plan -->|plan| Output[JSON on stdout]
     Plan -->|apply| Apply[apply.rs: remove worktree, delete branch]
     Apply --> Git
@@ -27,30 +29,47 @@ flowchart TD
 1. `store` reads every thread with a `worktreePath`, including deleted and
    archived threads, with its project and last activity. Activity is the latest
    of thread creation, user message and run request, start and completion times.
+   `store` also lists the folders under `<base>/worktrees/<project>/`.
 2. `plan` groups threads by worktree path, keeps worktrees with at least one thread
    of the selected projects and drops paths that no longer exist. Threads of other
-   projects in a kept worktree still count as activity. A worktree is `recent` if any thread was
-   active after the cutoff. Otherwise it is a `candidate`, or `skipped` when it
-   has commits no remote branch contains, or when that check fails. Uncommitted,
-   untracked and ignored files don't block deletion.
-   The checked-out branch is marked for deletion unless it is `main`, `master` or
-   the branch `origin/HEAD` points to.
-3. `apply` finds each requested path in the plan. It skips recent worktrees, and
+   projects in a kept worktree still count as activity. Folders whose `.git` file
+   points to missing git metadata join as orphaned worktrees, also when no thread
+   uses them. Those take their activity from the folder's modification time. A
+   worktree is `recent` if it was active after the cutoff.
+3. `plan` runs `git fetch --prune` once per repository with inactive worktrees, in
+   parallel. A failed fetch lands in `fetchFailures` and the checks use local refs.
+4. An inactive worktree is a `candidate` when its commits are on a remote branch,
+   or merged into `origin/<default>` by patch (`git cherry`) or by tree
+   (`git merge-tree` with a scratch object directory). Otherwise it is `skipped`,
+   or `skipped` and not forceable when a check fails. `qualifiedBy` names the
+   check that passed. Uncommitted, untracked and ignored files don't block
+   deletion. The checked-out branch is marked for deletion unless it is `main`,
+   `master` or the remote default branch.
+5. An orphaned worktree is a `candidate` when the main repository, found through
+   the `.git` file or the project root, has the content of every file git
+   wouldn't ignore. It is `skipped` with the unknown files listed otherwise, and
+   `skipped` as undecided when the repository is gone.
+6. `apply` finds each requested path in the plan. It skips recent worktrees, and
    skipped ones unless `--force` is set. `--force` never overrides a skip caused by
    failed checks. It runs `git worktree remove --force` from the project root,
    which also deletes uncommitted, untracked and ignored files, then
-   `git branch -D`, and reports the branch's commit SHA.
+   `git branch -D`, and reports the branch's commit SHA. For an orphan it deletes
+   the folder and runs `git worktree prune` in the main repository. Each result
+   carries the repository's `fetchError` if its fetch failed.
 
 ## Modules and dependencies
 
 - `src/main.rs`: wires the modules together, resolves the T3 home, prints JSON and
   selects the exit code.
 - `src/cli.rs`: arguments, help and `--older-than` parsing.
-- `src/store.rs`: the SQL query against T3's state database. It is the only module
-  that knows T3's schema.
-- `src/plan.rs`: grouping, the inactivity rule, the guards and the JSON plan.
-- `src/apply.rs`: deletion and per-path results.
-- `src/git.rs`: git commands. It knows nothing about T3.
+- `src/store.rs`: the SQL query against T3's state database and the listing of
+  T3's worktree folders. It is the only module that knows T3's schema and
+  directory layout.
+- `src/plan.rs`: grouping, fetching, the inactivity rule, the merge and orphan
+  guards and the JSON plan.
+- `src/apply.rs`: deletion of worktrees and orphans, and per-path results.
+- `src/git.rs`: git commands, including the merge checks and the read-only orphan
+  file check. It knows nothing about T3.
 
 Arrows show permitted dependencies.
 

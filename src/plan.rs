@@ -413,7 +413,8 @@ impl Upstream {
 
 /// The first merge check that shows HEAD's commits are in `upstream`. The
 /// subject match covers commits a rebase changed before they were merged. A
-/// named branch also needs its remote branch merged into `upstream`.
+/// named branch also needs its remote branch merged into `upstream`, so
+/// without a remote only a detached HEAD can pass it.
 fn merge_check(
     path: &Path,
     branch: Option<&str>,
@@ -479,7 +480,9 @@ fn list_files(paths: &[String]) -> String {
 
 fn is_protected(repo: &Path, branch: &str) -> bool {
     // `origin/HEAD` protects its branch even when `origin` no longer has it.
-    ["main", "master"].contains(&branch) || git::remote_head(repo).as_deref() == Some(branch)
+    ["main", "master"].contains(&branch)
+        || git::remote_head(repo).as_deref() == Some(branch)
+        || git::local_default_branch(repo).as_deref() == Some(branch)
 }
 
 fn dir_size(path: &Path) -> u64 {

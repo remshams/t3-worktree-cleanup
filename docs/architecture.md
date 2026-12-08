@@ -65,13 +65,13 @@ flowchart TD
    the plan that isn't recent when no paths are given. It skips recent
    worktrees, and skipped ones unless `--force` is set. `--force` never
    overrides a skip caused by failed checks. A forced deletion keeps the
-   reasons it was skipped for. It runs `git worktree remove --force` from the project root,
-   which also deletes uncommitted, untracked and ignored files, then
-   `git branch -D`, and reports the branch's commit SHA. For an orphan it deletes
-   the folder and, if the main repository still exists, runs
-   `git worktree prune` there, adding a failed prune to the reasons. Results for worktrees that aren't orphaned
-   carry the repository's `fetchError` if its fetch failed. Orphans never do,
-   because they aren't fetched.
+   reasons it was skipped for. It runs `git worktree remove --force` from the
+   project root, which also deletes uncommitted, untracked and ignored files,
+   then `git branch -D`, and reports the branch's commit SHA. For an orphan it
+   deletes the folder and, if the main repository still exists, runs
+   `git worktree prune` there, adding a failed prune to the reasons. Results
+   for worktrees that aren't orphaned carry the repository's `fetchError` if
+   its fetch failed. Orphans never do, because they aren't fetched.
 
 ## Modules and dependencies
 

@@ -486,21 +486,22 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
 
 fn evaluate(worktree: &mut Worktree) {
     worktree.size_bytes = dir_size(&worktree.path);
-    let verdict = match &worktree.kept {
-        Some(reason) => Err(anyhow::anyhow!(reason.clone())),
-        None => {
-            let inspection = rule::inspect(
-                &worktree.path,
-                &worktree.repository,
-                worktree.orphaned,
-                worktree.origin == Origin::T3,
-            );
-            worktree.branch = inspection.branch;
-            worktree.delete_branch = inspection.delete_branch;
-            inspection.verdict
-        }
-    };
-    worktree.assessment = match verdict {
+    if let Some(reason) = &worktree.kept {
+        worktree.assessment = Assessment::Skipped {
+            reason: reason.clone(),
+            forceable: false,
+        };
+        return;
+    }
+    let inspection = rule::inspect(
+        &worktree.path,
+        &worktree.repository,
+        worktree.orphaned,
+        worktree.origin == Origin::T3,
+    );
+    worktree.branch = inspection.branch;
+    worktree.delete_branch = inspection.delete_branch;
+    worktree.assessment = match inspection.verdict {
         Ok(Verdict::Safe(qualified_by)) => Assessment::Candidate { qualified_by },
         Ok(Verdict::Unsafe(reason)) => Assessment::Skipped {
             reason,

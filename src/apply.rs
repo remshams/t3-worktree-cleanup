@@ -32,6 +32,10 @@ pub struct Outcome {
     pub status: OutcomeStatus,
     pub reasons: Vec<String>,
     pub branch: Option<BranchOutcome>,
+    /// Why `git fetch` failed for the worktree's repository, so the checks used
+    /// the local refs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fetch_error: Option<String>,
 }
 
 pub fn apply(plan: &Plan, paths: &[PathBuf], force: bool) -> Vec<Outcome> {
@@ -44,7 +48,10 @@ pub fn apply(plan: &Plan, paths: &[PathBuf], force: bool) -> Vec<Outcome> {
                     OutcomeStatus::Failed,
                     "not a T3 worktree matching the selection",
                 ),
-                Some(worktree) => apply_one(worktree, force),
+                Some(worktree) => Outcome {
+                    fetch_error: plan.fetch_error(&worktree.project_root).map(str::to_string),
+                    ..apply_one(worktree, force)
+                },
             },
         )
         .collect()
@@ -65,11 +72,15 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
                 status: OutcomeStatus::Skipped,
                 reasons: worktree.reasons.clone(),
                 branch: None,
+                fetch_error: None,
             };
         }
         _ => {}
     }
     let repo = &worktree.project_root;
+    if worktree.orphaned {
+        return delete_orphan(worktree);
+    }
     let sha = worktree
         .branch
         .as_deref()
@@ -95,6 +106,28 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
         status: OutcomeStatus::Deleted,
         reasons: Vec::new(),
         branch,
+        fetch_error: None,
+    }
+}
+
+/// Deletes the folder, then lets the main repository, if it still exists,
+/// forget the worktree. A failed prune is reported but doesn't fail the path.
+fn delete_orphan(worktree: &Worktree) -> Outcome {
+    if let Err(error) = fs::remove_dir_all(&worktree.path) {
+        return outcome(&worktree.path, OutcomeStatus::Failed, &error.to_string());
+    }
+    let repo = &worktree.project_root;
+    let pruned = if repo.join(".git").is_dir() {
+        git::prune_worktrees(repo).map_err(|error| error.to_string())
+    } else {
+        Ok(())
+    };
+    Outcome {
+        path: worktree.path.clone(),
+        status: OutcomeStatus::Deleted,
+        reasons: pruned.err().into_iter().collect(),
+        branch: None,
+        fetch_error: None,
     }
 }
 
@@ -104,6 +137,7 @@ fn outcome(path: &Path, status: OutcomeStatus, reason: &str) -> Outcome {
         status,
         reasons: vec![reason.to_string()],
         branch: None,
+        fetch_error: None,
     }
 }
 

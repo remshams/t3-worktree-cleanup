@@ -1212,3 +1212,144 @@ fn submodule_changes_count_even_when_config_ignores_them() {
 
     assert_eq!(entry["status"], "skipped");
 }
+
+#[test]
+fn without_a_remote_the_local_default_branch_is_the_upstream() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let same = fixture.worktree("same");
+    let ahead = fixture.worktree("ahead");
+    commit(&ahead, "a.txt", "a\n");
+    commit(&ahead, "b.txt", "b\n");
+    git(&root, &["remote", "remove", "origin"]);
+    fixture.thread("t1", &same, OLD);
+    fixture.thread("t2", &ahead, OLD);
+
+    let plan = fixture.plan();
+
+    let same = Fixture::worktree_entry(&plan, &same);
+    assert_eq!(same["status"], "candidate");
+    assert_eq!(
+        same["qualifiedBy"],
+        "merged into main (local, no remote; patch check)"
+    );
+    assert_eq!(same["deleteBranch"], true);
+    assert_eq!(
+        Fixture::worktree_entry(&plan, &ahead)["reasons"],
+        serde_json::json!(["2 commits not merged into main (local, no remote)"])
+    );
+}
+
+/// A branch whose pushed commit was merged into main with a merge commit,
+/// while the local commit has the same subject but another patch, and main
+/// changed the same line later, so the patch and tree checks fail.
+fn reworded_branch(fixture: &Fixture) -> PathBuf {
+    let root = fixture.root();
+    let reworded = fixture.worktree("reworded");
+    commit(&reworded, "a.txt", "pushed\n");
+    git(&reworded, &["push", "--quiet", "origin", "reworded"]);
+    std::fs::write(reworded.join("a.txt"), "local\n").unwrap();
+    git(
+        &reworded,
+        &["commit", "--quiet", "--amend", "-a", "--no-edit"],
+    );
+    git(&root, &["fetch", "--quiet"]);
+    git(
+        &root,
+        &[
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "-m",
+            "merge",
+            "origin/reworded",
+        ],
+    );
+    commit(&root, "a.txt", "later\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    fixture.thread("t1", &reworded, OLD);
+    reworded
+}
+
+#[test]
+fn subject_match_qualifies_a_branch_whose_remote_branch_is_merged() {
+    let fixture = Fixture::new();
+    let reworded = reworded_branch(&fixture);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["path"], reworded.to_str().unwrap());
+    assert_eq!(entry["status"], "candidate");
+    assert_eq!(
+        entry["qualifiedBy"],
+        "merged into origin/main (subject match)"
+    );
+}
+
+#[test]
+fn subject_match_needs_the_remote_branch() {
+    let fixture = Fixture::new();
+    reworded_branch(&fixture);
+    fixture.delete_remote_branch("reworded");
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}
+
+#[test]
+fn subject_match_ignores_a_remote_branch_pushed_before_any_work() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let early = fixture.worktree("early");
+    commit(&early, "a.txt", "branch\n");
+    commit(&root, "a.txt", "main\n");
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    fixture.thread("t1", &early, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}
+
+/// A detached HEAD with a commit whose subject main has from another author
+/// email than `author`, with a conflicting change.
+fn detached_with_upstream_author(fixture: &Fixture, author: &str) -> PathBuf {
+    let root = fixture.root();
+    let detached = fixture.worktree("detached");
+    git(&detached, &["checkout", "--quiet", "--detach"]);
+    commit(&detached, "a.txt", "local\n");
+    std::fs::write(root.join("a.txt"), "upstream\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    git(
+        &root,
+        &["commit", "--quiet", "-m", "a.txt", "--author", author],
+    );
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    fixture.thread("t1", &detached, OLD);
+    detached
+}
+
+#[test]
+fn subject_match_alone_qualifies_a_detached_head() {
+    let fixture = Fixture::new();
+    detached_with_upstream_author(&fixture, "Other <TEST@example.com>");
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "candidate");
+    assert_eq!(
+        entry["qualifiedBy"],
+        "merged into origin/main (subject match)"
+    );
+}
+
+#[test]
+fn subject_match_needs_the_same_author_email() {
+    let fixture = Fixture::new();
+    detached_with_upstream_author(&fixture, "Other <other@example.com>");
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}

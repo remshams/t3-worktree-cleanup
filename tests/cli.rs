@@ -1881,7 +1881,7 @@ fn repo_adds_the_worktrees_of_another_repository() {
     let side = manual_worktree(&other, &fixture.dir.path().join("side"));
     let from_bare = fixture.dir.path().join("from-bare");
     git(
-        &fixture.origin(),
+        &origin,
         &[
             "worktree",
             "add",

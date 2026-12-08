@@ -63,8 +63,13 @@ worktrees keep the ADR 0006 rule.
 Locked worktrees are skipped for every origin, and `--force` doesn't override
 that, as `git worktree remove --force` doesn't either. A worktree that contains
 a locked worktree is skipped the same way, because deleting it would delete the
-locked one. Orphan detection and folder deletion stay limited to T3's worktrees
-directory.
+locked one. So is a `git` worktree that contains any other linked worktree,
+which may be recent or have changes; it qualifies once the inner one is gone.
+T3 worktrees keep the ADR 0006 rule for unlocked inner worktrees. For the
+worktrees skipped here, this supersedes another clause of ADR 0006: "A worktree
+that is inactive for longer than `--older-than` is a candidate whatever its
+working tree contains". Orphan detection and folder deletion stay limited to
+T3's worktrees directory.
 
 ## Consequences
 

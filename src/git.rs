@@ -82,18 +82,22 @@ pub fn unpushed_commits(worktree: &Path) -> Result<usize> {
     .parse()?)
 }
 
-/// The branch `origin/HEAD` points to, else `main` or `master`, whichever
-/// `origin` has first. A dangling `origin/HEAD` counts as missing.
-pub fn default_branch(repo: &Path) -> Option<String> {
+/// The branch `origin/HEAD` points to, even if `origin` no longer has it.
+pub fn remote_head(repo: &Path) -> Option<String> {
     let head = git(
         repo,
         &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
     )
-    .ok();
-    let head = head
-        .as_deref()
-        .and_then(|name| name.strip_prefix("origin/"));
-    head.into_iter()
+    .ok()?;
+    head.strip_prefix("origin/").map(str::to_string)
+}
+
+/// The branch `origin/HEAD` points to, else `main` or `master`, whichever
+/// `origin` has first. A dangling `origin/HEAD` counts as missing.
+pub fn default_branch(repo: &Path) -> Option<String> {
+    let head = remote_head(repo);
+    head.as_deref()
+        .into_iter()
         .chain(["main", "master"])
         .find(|name| {
             let reference = format!("refs/remotes/origin/{name}");

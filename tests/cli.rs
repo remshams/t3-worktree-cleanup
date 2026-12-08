@@ -151,8 +151,9 @@ fn now() -> String {
     timestamp(jiff::Timestamp::now())
 }
 
-fn statuses(plan: &Value) -> Vec<(String, String)> {
-    plan["worktrees"]
+/// Worktrees or outcomes as (folder name, status) pairs.
+fn statuses(items: &Value) -> Vec<(String, String)> {
+    items
         .as_array()
         .unwrap()
         .iter()
@@ -179,7 +180,10 @@ fn plan_lists_inactive_worktrees_and_counts_recent_ones() {
 
     let plan = fixture.plan();
 
-    assert_eq!(statuses(&plan), [("old".into(), "candidate".into())]);
+    assert_eq!(
+        statuses(&plan["worktrees"]),
+        [("old".into(), "candidate".into())]
+    );
     assert_eq!(plan["candidates"], 1);
     assert_eq!(plan["recent"], 1);
     let worktree = &plan["worktrees"][0];
@@ -196,13 +200,13 @@ fn shared_worktree_uses_the_latest_activity_of_all_threads() {
     fixture.thread("root", &shared, OLD);
     fixture.thread("fork", &shared, OLD);
     assert_eq!(
-        statuses(&fixture.plan()),
+        statuses(&fixture.plan()["worktrees"]),
         [("shared".into(), "candidate".into())]
     );
 
     fixture.thread("second-root", &shared, &now());
     let plan = fixture.plan();
-    assert_eq!(statuses(&plan), []);
+    assert_eq!(statuses(&plan["worktrees"]), []);
     assert_eq!(plan["recent"], 1);
 }
 
@@ -381,29 +385,6 @@ fn apply_skips_unpushed_commits_unless_forced() {
     assert!(!unpushed.exists());
 }
 
-/// Outcomes as (folder name, status) pairs.
-fn outcome_statuses(outcomes: &Value) -> Vec<(String, String)> {
-    let mut pairs: Vec<_> = outcomes
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|o| {
-            let path = o["path"].as_str().unwrap();
-            let name = path.rsplit('/').next().unwrap().to_string();
-            (name, o["status"].as_str().unwrap().to_string())
-        })
-        .collect();
-    pairs.sort();
-    pairs
-}
-
-fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
-    expected
-        .iter()
-        .map(|(name, status)| (name.to_string(), status.to_string()))
-        .collect()
-}
-
 #[test]
 fn apply_without_paths_deletes_every_candidate() {
     let fixture = Fixture::new();
@@ -419,8 +400,11 @@ fn apply_without_paths_deletes_every_candidate() {
 
     assert_eq!(code, 0);
     assert_eq!(
-        outcome_statuses(&outcomes),
-        pairs(&[("old", "deleted"), ("unpushed", "skipped")])
+        statuses(&outcomes),
+        [
+            ("old".into(), "deleted".into()),
+            ("unpushed".into(), "skipped".into())
+        ]
     );
     assert!(!old.exists());
     assert!(unpushed.exists());
@@ -453,7 +437,7 @@ fn apply_without_paths_honours_the_project_filter() {
 
     let (code, outcomes) = fixture.run(&["apply", "--force", "--project", "demo"]);
     assert_eq!(code, 0);
-    assert_eq!(outcome_statuses(&outcomes), pairs(&[("old", "deleted")]));
+    assert_eq!(statuses(&outcomes), [("old".into(), "deleted".into())]);
     assert!(!old.exists());
 }
 
@@ -470,10 +454,7 @@ fn apply_force_without_paths_deletes_every_inactive_worktree() {
     std::fs::write(lost.join("draft.txt"), "draft").unwrap();
     orphan(&fixture, &lost);
     fixture.thread("t3", &lost, OLD);
-    let stray = fixture.dir.path().join("t3/worktrees/vanished/stray");
-    std::fs::create_dir_all(&stray).unwrap();
-    let git_dir = fixture.dir.path().join("vanished/.git/worktrees/stray");
-    std::fs::write(stray.join(".git"), format!("gitdir: {}", git_dir.display())).unwrap();
+    let stray = stray_orphan(&fixture);
     let fresh = fixture.worktree("fresh");
     commit(&fresh, "local.txt", "local");
     fixture.thread("t4", &fresh, &now());
@@ -484,29 +465,23 @@ fn apply_force_without_paths_deletes_every_inactive_worktree() {
 
     assert_eq!(code, 0);
     assert_eq!(
-        outcome_statuses(&outcomes),
-        pairs(&[
-            ("lost", "deleted"),
-            ("old", "deleted"),
-            ("unpushed", "deleted")
-        ])
+        statuses(&outcomes),
+        [
+            ("lost".into(), "deleted".into()),
+            ("old".into(), "deleted".into()),
+            ("unpushed".into(), "deleted".into())
+        ]
     );
-    let by_name = |name: &str| {
-        outcomes
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|o| o["path"].as_str().unwrap().ends_with(name))
-            .unwrap()
-            .clone()
-    };
     assert_eq!(
-        by_name("unpushed")["reasons"],
+        Fixture::entry(&outcomes, &unpushed)["reasons"],
         serde_json::json!(["1 commit not on any remote and not merged into origin/main"])
     );
-    assert_eq!(by_name("unpushed")["branch"]["sha"], sha.as_str());
+    assert_eq!(
+        Fixture::entry(&outcomes, &unpushed)["branch"]["sha"],
+        sha.as_str()
+    );
     assert!(
-        by_name("lost")["reasons"][0]
+        Fixture::entry(&outcomes, &lost)["reasons"][0]
             .as_str()
             .unwrap()
             .contains("draft.txt")
@@ -519,16 +494,14 @@ fn apply_force_without_paths_deletes_every_inactive_worktree() {
     let (code, outcomes) = fixture.run(&["apply", "--force", "--older-than", "0h"]);
     assert_eq!(code, 0);
     assert_eq!(
-        outcome_statuses(&outcomes),
-        pairs(&[("fresh", "deleted"), ("stray", "deleted")])
+        statuses(&outcomes),
+        [
+            ("stray".into(), "deleted".into()),
+            ("fresh".into(), "deleted".into())
+        ]
     );
     assert_eq!(
-        outcomes
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|o| o["path"].as_str().unwrap().ends_with("stray"))
-            .unwrap()["reasons"],
+        Fixture::entry(&outcomes, &stray)["reasons"],
         serde_json::json!(["undecided: orphaned worktree whose main repository no longer exists"])
     );
     assert!(!stray.exists() && !fresh.exists());
@@ -706,13 +679,14 @@ impl Fixture {
         git(&self.origin(), &["branch", "-D", branch]);
     }
 
-    fn worktree_entry<'a>(plan: &'a Value, path: &Path) -> &'a Value {
-        plan["worktrees"]
+    /// The plan's worktree or the outcome with `path`.
+    fn entry<'a>(items: &'a Value, path: &Path) -> &'a Value {
+        items
             .as_array()
             .unwrap()
             .iter()
             .find(|w| w["path"] == path.to_str().unwrap())
-            .unwrap_or_else(|| panic!("{} not in {plan:#}", path.display()))
+            .unwrap_or_else(|| panic!("{} not in {items:#}", path.display()))
     }
 }
 
@@ -724,7 +698,7 @@ fn plan_names_the_check_that_qualified_a_candidate() {
 
     let plan = fixture.plan();
 
-    let entry = Fixture::worktree_entry(&plan, &pushed);
+    let entry = Fixture::entry(&plan["worktrees"], &pushed);
     assert_eq!(entry["qualifiedBy"], "all commits are on a remote branch");
     assert_eq!(entry["orphaned"], false);
     assert_eq!(plan["fetchFailures"], serde_json::json!([]));
@@ -749,7 +723,7 @@ fn rebase_merged_branch_is_a_candidate_after_its_remote_branch_is_deleted() {
 
     let plan = fixture.plan();
 
-    let entry = Fixture::worktree_entry(&plan, &rebased);
+    let entry = Fixture::entry(&plan["worktrees"], &rebased);
     assert_eq!(entry["status"], "candidate");
     assert_eq!(
         entry["qualifiedBy"],
@@ -780,7 +754,7 @@ fn squash_merged_branch_is_a_candidate_and_the_check_writes_no_objects() {
 
     let plan = fixture.plan();
 
-    let entry = Fixture::worktree_entry(&plan, &squashed);
+    let entry = Fixture::entry(&plan["worktrees"], &squashed);
     assert_eq!(entry["status"], "candidate");
     assert_eq!(entry["qualifiedBy"], "merged into origin/main (tree check)");
     assert_eq!(objects(), before);
@@ -801,7 +775,7 @@ fn diverged_branch_stays_skipped_without_origin_head() {
 
     let plan = fixture.plan();
 
-    let entry = Fixture::worktree_entry(&plan, &diverged);
+    let entry = Fixture::entry(&plan["worktrees"], &diverged);
     assert_eq!(entry["status"], "skipped");
     assert_eq!(
         entry["reasons"],
@@ -892,7 +866,7 @@ fn orphan_whose_files_are_all_in_the_repository_is_a_candidate() {
         (plan["candidates"].clone(), plan["recent"].clone()),
         (1.into(), 0.into())
     );
-    let entry = Fixture::worktree_entry(&plan, &lost);
+    let entry = Fixture::entry(&plan["worktrees"], &lost);
     assert_eq!(entry["status"], "candidate");
     assert_eq!(entry["orphaned"], true);
     assert_eq!(
@@ -928,7 +902,7 @@ fn unused_orphan_with_unknown_files_is_skipped() {
 
     let (_, plan) = fixture.run(&["plan", "--older-than", "0h"]);
 
-    let entry = Fixture::worktree_entry(&plan, &unused);
+    let entry = Fixture::entry(&plan["worktrees"], &unused);
     assert_eq!(entry["status"], "skipped");
     assert_eq!(entry["project"], "demo");
     assert_eq!(entry["threads"], serde_json::json!([]));
@@ -945,18 +919,25 @@ fn unused_orphan_with_unknown_files_is_skipped() {
     assert_eq!(plan["recent"], 2);
 }
 
-#[test]
-fn orphan_without_its_repository_is_undecided_until_forced() {
-    let fixture = Fixture::new();
+/// An orphaned worktree of the project `vanished`, whose main repository
+/// doesn't exist.
+fn stray_orphan(fixture: &Fixture) -> PathBuf {
     let stray = fixture.dir.path().join("t3/worktrees/vanished/stray");
     std::fs::create_dir_all(&stray).unwrap();
     let git_dir = fixture.dir.path().join("vanished/.git/worktrees/stray");
     std::fs::write(stray.join(".git"), format!("gitdir: {}", git_dir.display())).unwrap();
+    stray
+}
+
+#[test]
+fn orphan_without_its_repository_is_undecided_until_forced() {
+    let fixture = Fixture::new();
+    let stray = stray_orphan(&fixture);
     std::fs::write(stray.join("work.txt"), "work").unwrap();
 
     let (_, plan) = fixture.run(&["plan", "--older-than", "0h"]);
 
-    let entry = Fixture::worktree_entry(&plan, &stray);
+    let entry = Fixture::entry(&plan["worktrees"], &stray);
     assert_eq!(entry["status"], "skipped");
     assert_eq!(entry["project"], "vanished");
     let vanished = fixture.dir.path().join("vanished");
@@ -1047,7 +1028,7 @@ fn orphan_git_file_outside_a_dot_git_directory_names_no_repository() {
 
         let (_, plan) = fixture.run(&["plan", "--older-than", "0h"]);
 
-        let entry = Fixture::worktree_entry(&plan, &odd);
+        let entry = Fixture::entry(&plan["worktrees"], &odd);
         assert_eq!(entry["status"], "skipped", "{name}");
         assert_eq!(entry["projectRoot"], "", "{name}");
     }
@@ -1392,7 +1373,7 @@ fn without_a_remote_the_local_default_branch_is_the_upstream() {
 
     let plan = fixture.plan();
 
-    let same = Fixture::worktree_entry(&plan, &same);
+    let same = Fixture::entry(&plan["worktrees"], &same);
     assert_eq!(same["status"], "candidate");
     assert_eq!(
         same["qualifiedBy"],
@@ -1400,7 +1381,7 @@ fn without_a_remote_the_local_default_branch_is_the_upstream() {
     );
     assert_eq!(same["deleteBranch"], true);
     assert_eq!(
-        Fixture::worktree_entry(&plan, &ahead)["reasons"],
+        Fixture::entry(&plan["worktrees"], &ahead)["reasons"],
         serde_json::json!(["2 commits not merged into main (local, no remote)"])
     );
 }

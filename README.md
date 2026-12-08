@@ -51,13 +51,14 @@ any path failed and 2 if the tool could not run.
   as merged if a merged commit has the same subject and author email. That
   covers commits a rebase changed before they were merged, after which main
   changed the same lines. For a named branch the match must be one of
-  `origin/<branch>`'s own commits (first parent only, so a merge of main into
-  it doesn't count), and that branch must be merged into the default branch. If
+  `origin/<branch>`'s commits (first parent only, so a merge of main into it
+  doesn't count), and that branch must be merged into the default branch. If
   the host deleted it after the merge, the fetch prunes it and the check fails.
   A detached HEAD matches against the default branch's commits since the
   branches split. This is weaker evidence than the other checks: an unrelated
   commit with the same subject and author, such as a second `fix lint`, counts
-  too, and the changes may never have landed. `qualifiedBy` reads
+  too, and the changes may never have landed. That includes main's commits on
+  a remote branch that was rebased onto main and force-pushed. `qualifiedBy` reads
   `merged into origin/<default> (subject match)`, so check those candidates
   before you apply.
 - **No remote**: in a repository without a remote, the patch, tree and subject

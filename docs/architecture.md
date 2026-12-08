@@ -45,12 +45,13 @@ flowchart TD
    `git cherry` but whitespace-sensitive), by tree
    (`git merge-tree` with a scratch object directory) or by subject match. The
    subject match accepts the commits the patch check left unmatched when a
-   merged commit has the same subject and author email: on `origin/<branch>`,
-   which must be merged into the default branch, for a named branch, or on the
-   default branch since the merge base for a detached HEAD. In a repository without a remote, the local default branch takes
-   the place of `origin/<default>`, as recorded in
-   [ADR 0008](adr/0008-local-upstream-and-subject-match.md). Otherwise it is `skipped`,
-   or `skipped` and not forceable when a check fails. `qualifiedBy` names the
+   merged commit has the same subject and author email. For a named branch,
+   that commit must be on the first-parent history of `origin/<branch>`, which
+   must be merged into the default branch. For a detached HEAD, it must be on
+   the default branch since the merge base. In a repository without a remote,
+   the local default branch takes the place of `origin/<default>`, as recorded
+   in [ADR 0008](adr/0008-local-upstream-and-subject-match.md). Otherwise it is
+   `skipped`, or `skipped` and not forceable when a check fails. `qualifiedBy` names the
    check that passed. Uncommitted, untracked and ignored files don't block
    deletion. The checked-out branch is marked for deletion unless it is `main`,
    `master`, the remote default branch or the local default branch.

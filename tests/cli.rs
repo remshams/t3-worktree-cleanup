@@ -98,17 +98,7 @@ impl Fixture {
     /// Like `worktree`, in T3's worktree folder `folder` instead of `demo`.
     fn worktree_in(&self, folder: &str, name: &str) -> PathBuf {
         let path = self.dir.path().join("t3/worktrees").join(folder).join(name);
-        git(
-            &self.root(),
-            &[
-                "worktree",
-                "add",
-                "--quiet",
-                "-b",
-                name,
-                path.to_str().unwrap(),
-            ],
-        );
+        manual_worktree(&self.root(), &path);
         git(&path, &["push", "--quiet", "origin", name]);
         path
     }
@@ -1883,15 +1873,10 @@ fn local_changes_do_not_keep_a_t3_worktree() {
 fn repo_adds_the_worktrees_of_another_repository() {
     let fixture = Fixture::new();
     let other = fixture.dir.path().join("other");
+    let origin = fixture.origin();
     git(
         fixture.dir.path(),
-        &["init", "--quiet", "-b", "main", "other"],
-    );
-    git(&other, &["config", "user.email", "test@example.com"]);
-    git(&other, &["config", "user.name", "Test"]);
-    git(
-        &other,
-        &["commit", "--quiet", "--allow-empty", "-m", "initial"],
+        &["clone", "--quiet", origin.to_str().unwrap(), "other"],
     );
     let side = manual_worktree(&other, &fixture.dir.path().join("side"));
     let from_bare = fixture.dir.path().join("from-bare");
@@ -1906,11 +1891,15 @@ fn repo_adds_the_worktrees_of_another_repository() {
             "main",
         ],
     );
-    let repo = |path: &Path| ["--repo".to_string(), path.to_str().unwrap().to_string()];
-    let mut args = vec!["plan".to_string(), "--older-than".into(), "0h".into()];
-    args.extend(repo(&other));
-    args.extend(repo(&fixture.origin()));
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let args = [
+        "plan",
+        "--older-than",
+        "0h",
+        "--repo",
+        other.to_str().unwrap(),
+        "--repo",
+        origin.to_str().unwrap(),
+    ];
 
     let (_, plan) = fixture.run(&args);
     let (_, filtered) = fixture.run(&[&args[..], &["--project", "other"]].concat());

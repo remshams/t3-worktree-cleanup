@@ -243,9 +243,9 @@ In detail:
    isn't forceable. A forced deletion keeps the reasons it was skipped for. It
    runs `git worktree remove --force` in the worktree's repository, which also
    deletes uncommitted, untracked and ignored files, then `git branch -D`, and
-   reports the branch's commit SHA. For an orphan it deletes the folder and, if
-   the repository still exists, runs `git worktree prune` there, adding a failed
-   prune to the reasons. Results for worktrees that aren't orphaned carry the
+   reports the branch's commit SHA and repository. For an orphan it deletes the
+   folder and, if the repository still exists, runs `git worktree prune` there,
+   adding a failed prune to the reasons. Results for worktrees that aren't orphaned carry the
    repository's `fetchError` if its fetch failed. Orphans never do, because they
    aren't fetched.
 

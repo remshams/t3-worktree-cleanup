@@ -255,7 +255,8 @@ fn authored_subjects(
     worktree: &Path,
     selection: &[&str],
 ) -> Result<HashMap<String, (String, String)>> {
-    let mut args = vec!["log", "--format=%H%x00%ae%x00%s"];
+    // UTF-8, so `i18n.logOutputEncoding` can't make different subjects decode alike.
+    let mut args = vec!["log", "--encoding=UTF-8", "--format=%H%x00%ae%x00%s"];
     args.extend_from_slice(selection);
     let log = git(worktree, &args)?;
     Ok(log

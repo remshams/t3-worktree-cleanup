@@ -344,12 +344,14 @@ fn commit_verdict(path: &Path) -> anyhow::Result<Verdict> {
         )));
     };
     let upstream = format!("origin/{branch}");
-    if git::patch_merged(path, &upstream)? {
+    // The full name, so a local branch called `origin/<branch>` can't shadow it.
+    let reference = format!("refs/remotes/{upstream}");
+    if git::patch_merged(path, &reference)? {
         return Ok(Verdict::Safe(format!(
             "merged into {upstream} (patch check)"
         )));
     }
-    if git::tree_merged(path, &upstream)? {
+    if git::tree_merged(path, &reference)? {
         return Ok(Verdict::Safe(format!(
             "merged into {upstream} (tree check)"
         )));
@@ -396,7 +398,8 @@ fn list_files(paths: &[String]) -> String {
 }
 
 fn is_protected(repo: &Path, branch: &str) -> bool {
-    ["main", "master"].contains(&branch) || git::default_branch(repo).as_deref() == Some(branch)
+    // `origin/HEAD` protects its branch even when `origin` no longer has it.
+    ["main", "master"].contains(&branch) || git::remote_head(repo).as_deref() == Some(branch)
 }
 
 fn dir_size(path: &Path) -> u64 {

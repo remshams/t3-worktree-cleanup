@@ -489,9 +489,8 @@ fn parse_worktree(record: &str) -> LinkedWorktree {
 }
 
 /// When git last saw `worktree` in use: the newest of its HEAD reflog and index
-/// modification times and HEAD's committer date. The Unix epoch when none can
-/// be read.
-pub fn last_activity(worktree: &Path) -> Timestamp {
+/// modification times and HEAD's committer date. `None` when none can be read.
+pub fn last_activity(worktree: &Path) -> Option<Timestamp> {
     let git_dir = git(worktree, &["rev-parse", "--absolute-git-dir"]).map(PathBuf::from);
     let modified = git_dir.iter().flat_map(|dir| {
         ["logs/HEAD", "index"]
@@ -505,7 +504,7 @@ pub fn last_activity(worktree: &Path) -> Timestamp {
         .ok()
         .and_then(|seconds| seconds.parse().ok())
         .and_then(|seconds| Timestamp::from_second(seconds).ok());
-    modified.chain(committed).max().unwrap_or_default()
+    modified.chain(committed).max()
 }
 
 /// Number of uncommitted or untracked paths in `worktree`; ignored files don't

@@ -1026,6 +1026,8 @@ fn dangling_origin_head_still_protects_its_branch() {
         &["remote", "set-head", "origin", "develop"],
     );
     fixture.delete_remote_branch("develop");
+    // A local branch with the remote's short name makes `--short` ambiguous.
+    git(&fixture.root(), &["branch", "origin/develop", "develop"]);
     fixture.thread("t1", &develop, OLD);
 
     let entry = &fixture.plan()["worktrees"][0];

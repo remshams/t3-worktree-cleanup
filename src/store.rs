@@ -1,4 +1,5 @@
-//! Reads threads and their worktree paths from T3's state database.
+//! Reads threads and projects from T3's state database and lists T3's worktree
+//! folders.
 
 use anyhow::{Context, Result};
 use jiff::Timestamp;
@@ -52,11 +53,15 @@ LEFT JOIN user_messages m ON m.thread_id = t.thread_id
 WHERE json_extract(t.payload_json, '$.worktreePath') IS NOT NULL
 ";
 
+fn open(base_dir: &Path) -> Result<Connection> {
+    let db = base_dir.join("userdata").join("statev2.sqlite");
+    Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .with_context(|| format!("cannot open T3 state database {}", db.display()))
+}
+
 /// Returns every thread with a worktree path, including deleted and archived ones.
 pub fn read_threads(base_dir: &Path) -> Result<Vec<ThreadRow>> {
-    let db = base_dir.join("userdata").join("statev2.sqlite");
-    let connection = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .with_context(|| format!("cannot open T3 state database {}", db.display()))?;
+    let connection = open(base_dir)?;
     let mut statement = connection
         .prepare(THREADS_QUERY)
         .context("T3 state database has an unexpected schema")?;
@@ -86,6 +91,30 @@ pub fn read_threads(base_dir: &Path) -> Result<Vec<ThreadRow>> {
         Ok(thread)
     })
     .collect()
+}
+
+/// A T3 project, whose repository may hold worktrees that no thread uses.
+#[derive(Debug, Clone)]
+pub struct ProjectRow {
+    pub id: String,
+    pub title: String,
+    pub root: PathBuf,
+}
+
+/// Returns every project, including deleted and archived ones.
+pub fn read_projects(base_dir: &Path) -> Result<Vec<ProjectRow>> {
+    let connection = open(base_dir)?;
+    let mut statement = connection
+        .prepare("SELECT project_id, title, workspace_root FROM projection_projects")
+        .context("T3 state database has an unexpected schema")?;
+    let rows = statement.query_map([], |row| {
+        Ok(ProjectRow {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            root: PathBuf::from(row.get::<_, String>(2)?),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// A folder where T3 created a worktree, `<base>/worktrees/<project>/<name>`.

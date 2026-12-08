@@ -577,6 +577,31 @@ fn locked_worktrees_are_skipped_even_when_forced() {
 }
 
 #[test]
+fn a_worktree_holding_a_locked_worktree_is_never_deleted() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    std::fs::write(root.join(".git/info/exclude"), "nested/\n").unwrap();
+    let parent = fixture.worktree("parent");
+    fixture.thread("t1", &parent, OLD);
+    let child = manual_worktree(&root, &parent.join("nested/child"));
+    git(&root, &["worktree", "lock", child.to_str().unwrap()]);
+
+    let (code, outcomes) = fixture.run(&["apply", "--older-than", "0h", "--force"]);
+
+    assert_eq!(code, 0);
+    let reasons = |path| Fixture::entry(&outcomes, path)["reasons"].clone();
+    assert_eq!(
+        reasons(&parent),
+        serde_json::json!([format!(
+            "contains the locked worktree {}",
+            child.canonicalize().unwrap().display()
+        )])
+    );
+    assert_eq!(reasons(&child), serde_json::json!(["locked"]));
+    assert!(child.exists());
+}
+
+#[test]
 fn missing_database_is_an_error() {
     let dir = TempDir::new().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_t3-worktree-cleanup"))

@@ -31,16 +31,17 @@ The output is JSON:
 
 `qualifiedBy` says why a candidate loses no commits: `all commits are on a
 remote branch`, `merged into origin/<default> (patch check)` for rebase merges,
-`(tree check)` for squash merges, `(subject match)` when the default branch has
-a commit with the same subject and author email for each remaining commit, or,
+`(tree check)` for squash merges, `(subject match)` when a merged commit has
+the same subject and author email as each remaining commit, or,
 for an orphan, that every file exists in the main repository. In a repository
 without a remote, the checks run against the local default branch and read, for
 example, `merged into main (local, no remote; patch check)`.
 
 The subject match is weaker evidence than the other checks. An unrelated
-upstream commit with the same subject and author also matches, so the changes
-may never have landed. A named branch also needs a merged `origin/<branch>`; a
-detached HEAD doesn't. An orphaned worktree (`orphaned: true`) is a folder whose
+commit with the same subject and author also matches, so the changes may never
+have landed. A named branch matches only against its own `origin/<branch>`,
+which must be merged into the default branch and have commits HEAD lacks. A
+detached HEAD matches against the default branch. An orphaned worktree (`orphaned: true`) is a folder whose
 git metadata is gone. It may have no threads.
 
 ## 2. Show the user

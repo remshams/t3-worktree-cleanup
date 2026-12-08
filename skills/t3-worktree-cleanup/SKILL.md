@@ -51,11 +51,13 @@ An orphaned worktree (`orphaned: true`) is a folder whose git metadata is gone.
 It may have no threads.
 
 A worktree with `origin: "git"` has no threads; only `git worktree list` knows
-it. For a `--repo` repository, its `project` is the main worktree's folder
-name. Its `lastActivityAt` is the newest of its HEAD reflog, its index and
-HEAD's commit, so edits made without running git don't count. Uncommitted or
-untracked files make it `skipped`. Locked worktrees are `skipped` whatever
-their origin, and `--force` doesn't override that.
+it. For a `--repo` repository that no T3 project lists, its `project` is the
+main worktree's folder name; otherwise it is the T3 project's title. Its
+`lastActivityAt` is the newest of its HEAD reflog, its index and HEAD's commit,
+so edits made without running git don't count. Uncommitted or untracked files
+make it `skipped`. Locked worktrees, and worktrees that
+contain one, are `skipped` whatever their origin, and `--force` doesn't
+override that.
 
 ## 2. Show the user
 
@@ -103,8 +105,8 @@ t3-worktree-cleanup apply [options] --force             # everything older than 
 `apply` without paths deletes every candidate and reports the skipped ones.
 `apply --force` without paths deletes every worktree older than the cutoff,
 including skipped and orphaned ones, losing their unmerged commits and unknown
-files; only locked worktrees, worktrees whose git checks failed and recent
-ones stay. Use it only
+files; only locked worktrees and ones that contain them, worktrees whose git
+checks failed and recent ones stay. Use it only
 when the user explicitly asks to delete everything older than the cutoff.
 Write confirmed paths out literally. Never build the list with a shell variable
 or filter that can come out empty: `apply` with an empty list deletes every

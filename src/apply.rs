@@ -21,8 +21,8 @@ pub struct BranchOutcome {
     pub name: String,
     /// The repository the branch lived in, for `git -C <repository>`.
     pub repository: PathBuf,
-    /// Commit the branch pointed to. `git branch <name> <sha>` restores it
-    /// until git garbage-collects the commits.
+    /// Commit the branch pointed to. `git -C <repository> branch <name> <sha>`
+    /// restores it until git garbage-collects the commits.
     pub sha: Option<String>,
     pub deleted: bool,
     pub note: Option<String>,

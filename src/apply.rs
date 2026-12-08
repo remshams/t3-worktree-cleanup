@@ -49,7 +49,11 @@ pub fn apply(plan: &Plan, paths: &[PathBuf], force: bool) -> Vec<Outcome> {
                     "not a T3 worktree matching the selection",
                 ),
                 Some(worktree) => Outcome {
-                    fetch_error: plan.fetch_error(&worktree.project_root).map(str::to_string),
+                    // Orphans aren't fetched.
+                    fetch_error: (!worktree.orphaned)
+                        .then(|| plan.fetch_error(&worktree.project_root))
+                        .flatten()
+                        .map(str::to_string),
                     ..apply_one(worktree, force)
                 },
             },

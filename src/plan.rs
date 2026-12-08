@@ -6,7 +6,8 @@ use crate::rule::{self, Verdict};
 use crate::store::{ProjectRow, ThreadRow, WorktreeFolder};
 use anyhow::Context;
 use jiff::{SignedDuration, Timestamp};
-use serde::Serialize;
+use serde::ser::SerializeMap;
+use serde::{Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,16 +29,60 @@ pub enum Origin {
     Git,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Status {
-    /// Inactive, and its commits, or an orphan's files, exist elsewhere. Local
-    /// changes are deleted.
-    Candidate,
-    /// Inactive, but deleting it may lose commits or files that exist nowhere else.
-    Skipped,
+/// What the cleanup rule decided for a worktree.
+#[derive(Debug)]
+pub enum Assessment {
     /// Active within the selected period.
     Recent,
+    /// Inactive, and its commits, or an orphan's files, exist elsewhere. Local
+    /// changes are deleted. `qualified_by` names the check that showed it, for
+    /// example `merged into origin/main (patch check)`.
+    Candidate { qualified_by: String },
+    /// Inactive, but deleting it may lose commits or files that exist nowhere
+    /// else. Not `forceable` when a check failed or the worktree is kept.
+    Skipped { reason: String, forceable: bool },
+}
+
+/// The `status` an assessment prints as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Status {
+    Candidate,
+    Skipped,
+    Recent,
+}
+
+impl Assessment {
+    fn status(&self) -> Status {
+        match self {
+            Assessment::Recent => Status::Recent,
+            Assessment::Candidate { .. } => Status::Candidate,
+            Assessment::Skipped { .. } => Status::Skipped,
+        }
+    }
+
+    /// Why the worktree was skipped; empty otherwise.
+    pub fn reasons(&self) -> Vec<String> {
+        match self {
+            Assessment::Skipped { reason, .. } => vec![reason.clone()],
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// Prints as the `status`, `reasons` and `qualifiedBy` fields of a worktree.
+impl Serialize for Assessment {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let qualified_by = match self {
+            Assessment::Candidate { qualified_by } => Some(qualified_by),
+            _ => None,
+        };
+        let mut map = serializer.serialize_map(Some(3))?;
+        map.serialize_entry("status", &self.status())?;
+        map.serialize_entry("reasons", &self.reasons())?;
+        map.serialize_entry("qualifiedBy", &qualified_by)?;
+        map.end()
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -60,18 +105,13 @@ pub struct Worktree {
     /// still exists. For a worktree only git knows outside T3's projects, the
     /// repository's main worktree.
     pub repository: PathBuf,
-    pub status: Status,
-    pub reasons: Vec<String>,
-    /// Why a candidate loses no work, for example `merged into origin/main (patch check)`.
-    pub qualified_by: Option<String>,
+    #[serde(flatten)]
+    pub assessment: Assessment,
     /// The worktree's `.git` file points to git metadata that no longer exists.
     pub orphaned: bool,
     /// Why the worktree is kept even with `--force`, see `keep_reason`.
     #[serde(skip)]
     pub kept: Option<String>,
-    /// False when the safety checks failed, so `--force` can't override the skip.
-    #[serde(skip)]
-    pub forceable: bool,
     pub last_activity_at: Timestamp,
     pub size_bytes: u64,
     /// Branch checked out in the worktree; `None` for a detached HEAD.
@@ -196,7 +236,12 @@ impl Plan {
             }
         }
         worktrees.sort_by_key(|worktree| worktree.last_activity_at);
-        let count = |status| worktrees.iter().filter(|w| w.status == status).count();
+        let count = |status| {
+            worktrees
+                .iter()
+                .filter(|w| w.assessment.status() == status)
+                .count()
+        };
         let (candidates, skipped, recent) = (
             count(Status::Candidate),
             count(Status::Skipped),
@@ -204,7 +249,7 @@ impl Plan {
         );
         let candidate_bytes = worktrees
             .iter()
-            .filter(|worktree| worktree.status == Status::Candidate)
+            .filter(|worktree| worktree.assessment.status() == Status::Candidate)
             .map(|worktree| worktree.size_bytes)
             .sum();
         Ok(Plan {
@@ -221,7 +266,7 @@ impl Plan {
     /// The plan as printed by `plan`: recent worktrees are only counted.
     pub fn without_recent(mut self) -> Plan {
         self.worktrees
-            .retain(|worktree| worktree.status != Status::Recent);
+            .retain(|worktree| worktree.assessment.status() != Status::Recent);
         self
     }
 
@@ -419,12 +464,9 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
         origin: Origin::T3,
         project,
         repository,
-        status: Status::Recent,
-        reasons: Vec::new(),
-        qualified_by: None,
+        assessment: Assessment::Recent,
         orphaned,
         kept: None,
-        forceable: false,
         last_activity_at,
         size_bytes: 0,
         branch: None,
@@ -458,19 +500,16 @@ fn evaluate(worktree: &mut Worktree) {
             inspection.verdict
         }
     };
-    (worktree.status, worktree.forceable) = match verdict {
-        Ok(Verdict::Safe(check)) => {
-            worktree.qualified_by = Some(check);
-            (Status::Candidate, true)
-        }
-        Ok(Verdict::Unsafe(reason)) => {
-            worktree.reasons = vec![reason];
-            (Status::Skipped, true)
-        }
-        Err(error) => {
-            worktree.reasons = vec![format!("{error:#}")];
-            (Status::Skipped, false)
-        }
+    worktree.assessment = match verdict {
+        Ok(Verdict::Safe(qualified_by)) => Assessment::Candidate { qualified_by },
+        Ok(Verdict::Unsafe(reason)) => Assessment::Skipped {
+            reason,
+            forceable: true,
+        },
+        Err(error) => Assessment::Skipped {
+            reason: format!("{error:#}"),
+            forceable: false,
+        },
     };
 }
 

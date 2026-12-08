@@ -29,7 +29,7 @@ pub struct Cli {
 pub enum Command {
     /// List inactive worktrees and whether they can be deleted.
     Plan(SelectionArgs),
-    /// Delete the given worktrees if they still qualify.
+    /// Delete the given worktrees, or every inactive one, if they still qualify.
     ///
     /// Without paths, acts on every worktree older than the cutoff: it deletes
     /// every candidate and reports the skipped ones. With `--force` and no

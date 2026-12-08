@@ -44,6 +44,7 @@ flowchart TD
    time. `plan` then runs `git worktree list` in every project root that is a
    git repository and in each `--repo`; a `--repo` that can't be listed stops
    the tool. Linked worktrees that no thread uses join with origin `git`.
+   `--project` matches them by any project that lists their repository.
    Worktrees that are or contain a project root or a `--repo` path leave the
    plan, whatever their origin. Their activity is the newest of
    their HEAD reflog and index modification times and HEAD's committer date,
@@ -67,9 +68,10 @@ flowchart TD
    names the check that passed. Uncommitted, untracked and ignored files don't block
    deletion of a `t3` worktree. A `git` worktree with uncommitted or untracked
    files is `skipped`; `git --no-optional-locks status` reads them without
-   refreshing the index. A locked worktree is `skipped` and not forceable. The
-   checked-out branch is marked for deletion unless it is `main`, `master`, the
-   remote default branch or the local default branch.
+   refreshing the index. A locked worktree, or one that contains a locked
+   worktree, is `skipped` and not forceable. The checked-out branch is marked
+   for deletion unless it is `main`, `master`, the remote default branch or the
+   local default branch.
 5. An orphaned worktree is a `candidate` when the main repository, found through
    the `.git` file or the project root, has the content of every file git
    wouldn't ignore. It is `skipped` with the unknown files listed otherwise, and

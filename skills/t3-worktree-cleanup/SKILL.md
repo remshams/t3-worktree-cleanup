@@ -72,26 +72,37 @@ Tell the user that:
   authors, not patches. List them separately so the user can check them.
 
 Ask which worktrees to delete. Never pass `--force` unless the user explicitly
-asks to delete a skipped worktree. For an undecided orphan, show its size and
+asks to delete skipped worktrees. For an undecided orphan, show its size and
 path and let the user decide.
 
 ## 3. Apply
 
-Pass exactly the confirmed paths, with the same `--older-than`, `--project` and
-`--base-dir` options as the preview:
+Pass the same `--older-than`, `--project` and `--base-dir` options as the
+preview, and either exactly the confirmed paths or, when the user confirmed
+every candidate, no paths:
 
 ```sh
-t3-worktree-cleanup apply [options] <path>...
+t3-worktree-cleanup apply [options] <path>...           # the confirmed paths
+t3-worktree-cleanup apply [options]                     # every candidate
 t3-worktree-cleanup apply [options] --force <path>...   # only confirmed skipped ones
+t3-worktree-cleanup apply [options] --force             # everything older than the cutoff
 ```
 
-`apply` fetches again, re-checks each path and prints one result per path with
+`apply` without paths deletes every candidate and reports the skipped ones.
+`apply --force` without paths deletes every worktree older than the cutoff,
+including skipped and orphaned ones, losing their unmerged commits and unknown
+files; only worktrees whose git checks failed and recent ones stay. Use it only
+when the user explicitly asks to delete everything older than the cutoff.
+
+`apply` fetches again, re-checks each worktree and prints one result per worktree with
 `status` (`deleted`, `skipped` or `failed`), `reasons`, `branch` (`name`, `sha`,
 `deleted`, `note`) and, when the repository's fetch failed, `fetchError`.
-Orphans have no `branch`. A deleted orphan's `reasons` mention a failed
-`git worktree prune`, if any. Exit code 1 means at least one path failed; 2
+Orphans have no `branch`. A forced deletion keeps the `reasons` it was skipped
+for, which say what was lost. A deleted orphan's `reasons` also mention a
+failed `git worktree prune`, if any. Exit code 1 means at least one path failed; 2
 means the tool could not run.
 
-Report what was deleted and any failures. Include each deleted branch with its
+Report what was deleted and any failures, and for forced deletions what was
+lost. Include each deleted branch with its
 SHA so the user can restore it with `git -C <project root> branch <name> <sha>`
 until git garbage-collects the commits.

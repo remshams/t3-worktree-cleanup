@@ -30,25 +30,28 @@ also supersedes one clause of [ADR 0004](0004-read-t3-state-locally.md):
 run from the project's root."
 
 `plan` and `apply` run `git fetch --prune` once per repository with inactive
-worktrees that aren't orphaned. A failed fetch doesn't stop the run. The checks use the local refs
-and the output names the failure.
+worktrees that aren't orphaned. A failed fetch doesn't stop the run. The checks
+use the local refs and the output names the failure.
 
 A worktree's commits are safe when the first of these checks passes:
 
 1. No commit on HEAD is missing from the remote-tracking branches.
 2. `git cherry origin/<default> HEAD` finds every patch upstream, which covers
-   rebase merges.
+   rebase merges. `git cherry` ignores merge commits, so HEAD must have none
+   that upstream lacks.
 3. `git merge-tree --write-tree origin/<default> HEAD` gives the tree of
    `origin/<default>`, which covers squash merges. A conflict counts as not
-   merged. The merge writes its objects to a temporary directory, so the
+   merged, and so does an unrelated history. The merge writes its objects to a temporary directory, so the
    repository doesn't change.
 
-`<default>` comes from `origin/HEAD`, then `origin/main` or `origin/master`.
-Without any of them only the first check runs. The plan names the passing check
+`<default>` comes from `origin/HEAD`, then `origin/main` or `origin/master`,
+skipping refs that don't exist. Without any of them only the first check runs. The plan names the passing check
 in `qualifiedBy`.
 
-An orphaned worktree is a folder whose `.git` file points to a missing git
-directory, whether or not a thread uses it. When the main repository still
+An orphaned worktree is a folder in `<T3 home>/worktrees/<project>/` whose
+`.git` file points to a missing git directory, whether or not a thread uses it.
+A stale checkout elsewhere stays a failed check, so the tool never removes it.
+Symlinked folders are skipped. When the main repository still
 exists, the tool hashes every file git wouldn't ignore without writing objects
 and looks the hashes up in the repository. The orphan is a candidate when every
 file is there, and skipped with the unknown files listed otherwise. Without the
@@ -66,4 +69,7 @@ whose lines main changed later conflicts in the tree check and stays skipped. A
 merge into a branch other than the default branch isn't recognized. File
 hashes skip clean filters such as Git LFS or line-ending conversion, so such
 files in an orphan count as unknown. The orphan check ignores ignored files,
-like the rest of the tool.
+like the rest of the tool. It proves that a blob exists in the object store,
+not that a commit reaches it, so a blob that only an old index or a stash
+held still counts. A bare main repository, or one whose `.git` is a file,
+counts as gone, which makes the orphan undecided.

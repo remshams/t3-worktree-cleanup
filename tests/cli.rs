@@ -1016,3 +1016,35 @@ fn changes_in_a_merge_commit_fail_the_patch_check() {
 
     assert_eq!(entry["status"], "skipped");
 }
+
+#[test]
+fn dangling_origin_head_still_protects_its_branch() {
+    let fixture = Fixture::new();
+    let develop = fixture.worktree("develop");
+    git(
+        &fixture.root(),
+        &["remote", "set-head", "origin", "develop"],
+    );
+    fixture.delete_remote_branch("develop");
+    fixture.thread("t1", &develop, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["branch"], "develop");
+    assert_eq!(entry["deleteBranch"], false);
+}
+
+#[test]
+fn a_local_branch_named_like_the_upstream_does_not_shadow_it() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let local = fixture.worktree("local");
+    commit(&local, "a.txt", "a\n");
+    // A local `origin/main` that already holds the work.
+    git(&root, &["branch", "origin/main", "local"]);
+    fixture.thread("t1", &local, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}

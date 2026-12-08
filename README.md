@@ -37,7 +37,7 @@ not run.
 | `apply <paths>` | The given paths that still qualify |
 | `apply --force <paths>` | The given paths, also when skipped |
 | `apply` | Every candidate older than the cutoff; skipped ones are reported |
-| `apply --force` | Every worktree older than the cutoff, including skipped and orphaned ones, except locked ones and ones that contain them |
+| `apply --force` | Every worktree older than the cutoff, including skipped and orphaned ones, except locked ones, ones that contain them and `git` worktrees that contain another worktree |
 
 `--older-than`, `--project`, `--repo` and `--base-dir` select the worktrees as for `plan`.
 Recent worktrees are never deleted, not even with `--force`.
@@ -58,6 +58,9 @@ Recent worktrees are never deleted, not even with `--force`.
   Directories aren't scanned for repositories.
 - **Locked worktrees** (`git worktree lock`), and worktrees that contain one,
   are always skipped, even with `--force`.
+- **Nested worktrees**: a `git` worktree that contains another linked worktree
+  is skipped, even with `--force`, until the inner one is gone. A T3 worktree is
+  deleted with the unlocked worktrees inside it.
 - **Local changes**: in a T3 worktree, uncommitted, untracked and ignored files
   don't block deletion and are deleted with the worktree. That includes nested git
   repositories and submodules, with any commits in them that no remote has.

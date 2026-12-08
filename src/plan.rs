@@ -1,7 +1,7 @@
 //! Groups threads by worktree and decides which worktrees may be deleted.
 
 use crate::git;
-use crate::store::ThreadRow;
+use crate::store::{ThreadRow, WorktreeFolder};
 use jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,7 +84,7 @@ impl Plan {
     /// worktrees directory that no thread uses.
     pub fn build(
         threads: Vec<ThreadRow>,
-        folders: Vec<PathBuf>,
+        folders: Vec<WorktreeFolder>,
         selection: &Selection,
         now: Timestamp,
     ) -> Plan {
@@ -203,7 +203,7 @@ fn is_orphaned(path: &Path) -> bool {
 /// Orphaned worktree folders that no thread uses. They take their project from
 /// a thread whose worktree sits in the same project folder, and their activity
 /// from the folder's modification time.
-fn unused_orphans(threads: &[ThreadRow], folders: Vec<PathBuf>) -> Vec<Worktree> {
+fn unused_orphans(threads: &[ThreadRow], folders: Vec<WorktreeFolder>) -> Vec<Worktree> {
     let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let used: BTreeSet<PathBuf> = threads
         .iter()
@@ -211,48 +211,36 @@ fn unused_orphans(threads: &[ThreadRow], folders: Vec<PathBuf>) -> Vec<Worktree>
         .collect();
     folders
         .into_iter()
-        .map(|folder| canonical(&folder))
-        .filter(|folder| !used.contains(folder) && is_orphaned(folder))
-        .map(|path| {
+        .filter(|folder| !used.contains(&canonical(&folder.path)) && is_orphaned(&folder.path))
+        .map(|folder| {
+            let project_dir = canonical(&folder.project_dir);
             let sibling = threads
                 .iter()
-                .find(|t| canonical(&t.worktree_path).parent() == path.parent());
-            let project = sibling.map_or_else(
-                || file_name(path.parent().unwrap_or(&path)),
-                |t| t.project_title.clone(),
+                .find(|t| canonical(&t.worktree_path).starts_with(&project_dir));
+            let (project, project_root) = sibling.map_or_else(
+                || (folder.project, PathBuf::new()),
+                |t| (t.project_title.clone(), t.project_root.clone()),
             );
-            let project_root = sibling.map_or_else(
-                || repository_root(&path).unwrap_or_default(),
-                |t| t.project_root.clone(),
-            );
-            let modified = fs::metadata(&path).and_then(|meta| meta.modified());
-            let last_activity_at = modified
+            let modified = fs::metadata(&folder.path).and_then(|meta| meta.modified());
+            let mut worktree = from_threads(canonical(&folder.path), Vec::new());
+            worktree.project = project;
+            worktree.project_root = orphan_repository(&worktree.path, project_root);
+            worktree.last_activity_at = modified
                 .ok()
                 .and_then(|time| Timestamp::try_from(time).ok())
                 .unwrap_or_default();
-            let mut worktree = from_threads(path, Vec::new());
-            (worktree.project, worktree.project_root) = (project, project_root);
-            worktree.last_activity_at = last_activity_at;
             worktree
         })
         .collect()
 }
 
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-/// The main repository an orphaned worktree's `.git` file names, derived from
-/// its `<repo>/.git/worktrees/<name>` path. The repository may no longer exist.
-fn repository_root(orphan: &Path) -> Option<PathBuf> {
-    let git_dir = git::linked_git_dir(orphan)?;
-    let worktrees = git_dir.parent()?;
-    let dot_git = worktrees.parent()?;
-    (worktrees.file_name()? == "worktrees" && dot_git.file_name()? == ".git")
-        .then(|| dot_git.parent().map(Path::to_path_buf))
-        .flatten()
+/// The main repository of an orphaned worktree: the one its `.git` file names,
+/// else `project_root`. Neither may exist any more.
+fn orphan_repository(orphan: &Path, project_root: PathBuf) -> PathBuf {
+    match git::main_repository(orphan) {
+        Some(named) if git::is_repository(&named) || !git::is_repository(&project_root) => named,
+        _ => project_root,
+    }
 }
 
 /// A recent worktree; `evaluate` decides the status of inactive ones.
@@ -262,17 +250,21 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
         .map(|thread| thread.activity_at)
         .max()
         .unwrap_or_default();
-    let (project, project_root) = threads
+    let (project, mut project_root) = threads
         .first()
         .map(|t| (t.project_title.clone(), t.project_root.clone()))
         .unwrap_or_default();
+    let orphaned = is_orphaned(&path);
+    if orphaned {
+        project_root = orphan_repository(&path, project_root);
+    }
     Worktree {
         project,
         project_root,
         status: Status::Recent,
         reasons: Vec::new(),
         qualified_by: None,
-        orphaned: is_orphaned(&path),
+        orphaned,
         forceable: false,
         last_activity_at,
         size_bytes: 0,
@@ -360,18 +352,14 @@ fn commit_verdict(path: &Path) -> anyhow::Result<Verdict> {
 const LISTED_FILES: usize = 5;
 
 /// Whether the main repository has the content of every file in an orphaned
-/// worktree. Points `project_root` at the repository it checked.
-fn orphan_verdict(worktree: &mut Worktree) -> anyhow::Result<Verdict> {
-    let Some(root) = repository_root(&worktree.path)
-        .into_iter()
-        .chain([worktree.project_root.clone()])
-        .find(|root| root.join(".git").is_dir())
-    else {
+/// worktree.
+fn orphan_verdict(worktree: &Worktree) -> anyhow::Result<Verdict> {
+    let root = &worktree.project_root;
+    if !git::is_repository(root) {
         return Ok(Verdict::Unsafe(
             "undecided: orphaned worktree whose main repository no longer exists".into(),
         ));
-    };
-    worktree.project_root = root.clone();
+    }
     let (total, unknown) = git::unknown_files(&root.join(".git"), &worktree.path)?;
     if unknown.is_empty() {
         return Ok(Verdict::Safe(format!(
@@ -379,15 +367,21 @@ fn orphan_verdict(worktree: &mut Worktree) -> anyhow::Result<Verdict> {
             root.display()
         )));
     }
-    let mut listed = unknown[..unknown.len().min(LISTED_FILES)].join(", ");
-    if unknown.len() > LISTED_FILES {
-        listed += &format!(" and {} more", unknown.len() - LISTED_FILES);
-    }
     Ok(Verdict::Unsafe(format!(
-        "orphaned worktree; {} of {total} files not in {}: {listed}",
+        "orphaned worktree; {} of {total} files not in {}: {}",
         unknown.len(),
-        root.display()
+        root.display(),
+        list_files(&unknown)
     )))
+}
+
+/// The first `LISTED_FILES` paths and how many more there are.
+fn list_files(paths: &[String]) -> String {
+    let mut listed = paths[..paths.len().min(LISTED_FILES)].join(", ");
+    if paths.len() > LISTED_FILES {
+        listed += &format!(" and {} more", paths.len() - LISTED_FILES);
+    }
+    listed
 }
 
 fn is_protected(repo: &Path, branch: &str) -> bool {
@@ -410,6 +404,14 @@ fn dir_size(path: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_up_to_five_files_and_counts_the_rest() {
+        let paths = |n: usize| (1..=n).map(|i| format!("f{i}")).collect::<Vec<_>>();
+
+        assert_eq!(list_files(&paths(5)), "f1, f2, f3, f4, f5");
+        assert_eq!(list_files(&paths(6)), "f1, f2, f3, f4, f5 and 1 more");
+    }
 
     #[test]
     fn activity_exactly_at_the_cutoff_is_inactive() {

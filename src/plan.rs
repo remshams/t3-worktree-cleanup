@@ -314,7 +314,7 @@ fn evaluate(worktree: &mut Worktree) {
             .branch
             .as_deref()
             .is_some_and(|branch| !is_protected(&worktree.project_root, branch));
-        commit_verdict(&worktree.path)
+        commit_verdict(&worktree.path, worktree.branch.as_deref())
     };
     (worktree.status, worktree.forceable) = match verdict {
         Ok(Verdict::Safe(check)) => {
@@ -333,40 +333,112 @@ fn evaluate(worktree: &mut Worktree) {
 }
 
 /// Whether HEAD's commits exist outside the worktree: on a remote branch, or
-/// merged into the remote default branch by a rebase or squash merge.
-/// Uncommitted, untracked and ignored files don't count.
-fn commit_verdict(path: &Path) -> anyhow::Result<Verdict> {
+/// merged into the default branch by a rebase or squash merge, or by commits
+/// with the same subjects. Without a remote, the local default branch stands in
+/// for the remote one. Uncommitted, untracked and ignored files don't count.
+fn commit_verdict(path: &Path, branch: Option<&str>) -> anyhow::Result<Verdict> {
     let unpushed = git::unpushed_commits(path)?;
     if unpushed == 0 {
         return Ok(Verdict::Safe("all commits are on a remote branch".into()));
     }
-    let noun = if unpushed == 1 { "commit" } else { "commits" };
-    let Some(branch) = git::default_branch(path) else {
+    let Some(upstream) = Upstream::find(path)? else {
         return Ok(Verdict::Unsafe(format!(
-            "{unpushed} {noun} not on any remote"
+            "{} not on any remote",
+            commits(unpushed)
         )));
     };
-    let upstream = format!("origin/{branch}");
-    // The full name, so a local branch called `origin/<branch>` can't shadow it.
-    let reference = format!("refs/remotes/{upstream}");
-    if git::shallow_without_merge_base(path, &reference)? {
+    if git::shallow_without_merge_base(path, &upstream.reference)? {
         anyhow::bail!(
-            "shallow clone without a merge base with {upstream}, so merges can't be checked"
+            "shallow clone without a merge base with {}, so merges can't be checked",
+            upstream.name
         );
     }
-    if git::patch_merged(path, &reference)? {
-        return Ok(Verdict::Safe(format!(
-            "merged into {upstream} (patch check)"
-        )));
+    if let Some(check) = merge_check(path, branch, &upstream.reference)? {
+        return Ok(Verdict::Safe(upstream.merged_by(check)));
     }
-    if git::tree_merged(path, &reference)? {
-        return Ok(Verdict::Safe(format!(
-            "merged into {upstream} (tree check)"
-        )));
+    Ok(Verdict::Unsafe(if upstream.local {
+        let missing = git::missing_commits(path, &upstream.reference)?;
+        format!("{} not merged into {}", commits(missing), upstream.label())
+    } else {
+        format!(
+            "{} not on any remote and not merged into {}",
+            commits(unpushed),
+            upstream.name
+        )
+    }))
+}
+
+/// The branch that merged work lands in: `origin/<default>`, or the local
+/// default branch when the repository has no remote.
+struct Upstream {
+    /// The full ref name, so a local branch called `origin/<branch>` can't
+    /// shadow the remote one.
+    reference: String,
+    name: String,
+    local: bool,
+}
+
+impl Upstream {
+    fn find(path: &Path) -> anyhow::Result<Option<Upstream>> {
+        if git::has_remote(path)? {
+            return Ok(git::default_branch(path).map(|branch| Upstream {
+                reference: format!("refs/remotes/origin/{branch}"),
+                name: format!("origin/{branch}"),
+                local: false,
+            }));
+        }
+        Ok(git::local_default_branch(path).map(|branch| Upstream {
+            reference: format!("refs/heads/{branch}"),
+            name: branch,
+            local: true,
+        }))
     }
-    Ok(Verdict::Unsafe(format!(
-        "{unpushed} {noun} not on any remote and not merged into {upstream}"
-    )))
+
+    fn label(&self) -> String {
+        if self.local {
+            format!("{} (local, no remote)", self.name)
+        } else {
+            self.name.clone()
+        }
+    }
+
+    fn merged_by(&self, check: &str) -> String {
+        if self.local {
+            format!("merged into {} (local, no remote; {check})", self.name)
+        } else {
+            format!("merged into {} ({check})", self.name)
+        }
+    }
+}
+
+/// The first merge check that shows HEAD's commits are in `upstream`. The
+/// subject match covers commits a rebase changed before they were merged. A
+/// named branch also needs its remote branch merged into `upstream`.
+fn merge_check(
+    path: &Path,
+    branch: Option<&str>,
+    upstream: &str,
+) -> anyhow::Result<Option<&'static str>> {
+    let unmatched = git::unmatched_commits(path, upstream)?;
+    if unmatched.is_empty() {
+        return Ok(Some("patch check"));
+    }
+    if git::tree_merged(path, upstream)? {
+        return Ok(Some("tree check"));
+    }
+    let branch_merged = match branch {
+        Some(branch) => git::remote_branch_merged(path, branch, upstream)?,
+        None => true,
+    };
+    if branch_merged && git::subjects_merged(path, upstream, &unmatched)? {
+        return Ok(Some("subject match"));
+    }
+    Ok(None)
+}
+
+fn commits(count: usize) -> String {
+    let noun = if count == 1 { "commit" } else { "commits" };
+    format!("{count} {noun}")
 }
 
 /// Unknown files listed by name, up to this many.

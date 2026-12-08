@@ -69,7 +69,7 @@ fn apply_found(plan: &Plan, worktree: &Worktree, force: bool) -> Outcome {
     Outcome {
         // Orphans aren't fetched.
         fetch_error: plan
-            .fetch_error(&worktree.project_root)
+            .fetch_error(&worktree.repository)
             .filter(|_| !worktree.orphaned)
             .map(str::to_string),
         ..apply_one(worktree, force)
@@ -99,7 +99,7 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
     if worktree.orphaned {
         return delete_orphan(worktree);
     }
-    let repo = &worktree.project_root;
+    let repo = &worktree.repository;
     let sha = worktree
         .branch
         .as_deref()
@@ -137,7 +137,7 @@ fn delete_orphan(worktree: &Worktree) -> Outcome {
     if let Err(error) = fs::remove_dir_all(&worktree.path) {
         return outcome(&worktree.path, OutcomeStatus::Failed, &error.to_string());
     }
-    let repo = &worktree.project_root;
+    let repo = &worktree.repository;
     let mut reasons = worktree.reasons.clone();
     if git::is_repository(repo)
         && let Err(error) = git::prune_worktrees(repo)

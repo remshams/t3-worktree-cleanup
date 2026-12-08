@@ -108,9 +108,9 @@ Recent worktrees are never deleted, not even with `--force`.
   as `3 commits not on any remote`, in the result.
 - **Branches**: the worktree's checked-out branch is deleted locally, except
   `main`, `master` and the repository's remote or local default branch. `apply`
-  reports the branch's last commit and repository;
-  `git -C <repository> branch <name> <sha>` restores it until git
-  garbage-collects the commits.
+  reports the branch's last commit and repository in `branch.sha` and
+  `branch.repository`; `git -C <repository> branch <name> <sha>` restores it
+  until git garbage-collects the commits.
 - **After deletion** T3 can't recreate the worktree for the old threads, because
   the branch is gone. Start a new thread instead.
 

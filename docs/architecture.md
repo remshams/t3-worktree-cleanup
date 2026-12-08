@@ -13,7 +13,7 @@ Both commands build the same plan, as recorded in
 worktrees. `plan` prints it; `apply` deletes the requested
 paths that still qualify in a freshly built plan, or every inactive worktree
 when no paths are given, as recorded in
-[ADR 0008](adr/0008-apply-without-paths.md). Nothing is stored between the two
+[ADR 0009](adr/0009-apply-without-paths.md). Nothing is stored between the two
 commands, so the user confirms paths or selection options, not a saved plan.
 
 ```mermaid

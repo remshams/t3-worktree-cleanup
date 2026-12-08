@@ -13,9 +13,9 @@ use std::path::PathBuf;
 /// rebase- or squash-merged into the remote default branch, or matched there
 /// by subject and author, are skipped unless `apply --force` is given. Without
 /// a remote, the local default branch takes its place. Commits in nested
-/// repositories and submodules don't count. Orphaned worktrees, whose git metadata is gone, qualify when the main
-/// repository has every file's content. Deleting a worktree also deletes its
-/// local branch, except the default branch.
+/// repositories and submodules don't count. Orphaned worktrees, whose git
+/// metadata is gone, qualify when the main repository has every file's content.
+/// Deleting a worktree also deletes its local branch, except the default branch.
 #[derive(Debug, Parser)]
 #[command(version)]
 pub struct Cli {

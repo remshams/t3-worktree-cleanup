@@ -431,14 +431,17 @@ fn merge_check(
     if git::tree_merged(path, upstream)? {
         return Ok(Some("tree check"));
     }
-    let branch_merged = match branch {
-        Some(branch) => git::remote_branch_merged(path, branch, upstream)?,
-        None => true,
+    // A named branch matches against its merged remote branch, so an unpushed
+    // commit can't match an unrelated one on the default branch.
+    let source = match branch {
+        Some(branch) => git::merged_remote_branch(path, branch, upstream)?,
+        None => Some(upstream.to_string()),
     };
-    if branch_merged && git::subjects_merged(path, upstream, &unmatched)? {
-        return Ok(Some("subject match"));
-    }
-    Ok(None)
+    let merged = match source {
+        Some(source) => git::subjects_merged(path, upstream, &source, &unmatched)?,
+        None => false,
+    };
+    Ok(merged.then_some("subject match"))
 }
 
 fn commits(count: usize) -> String {

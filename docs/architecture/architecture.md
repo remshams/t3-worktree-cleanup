@@ -28,8 +28,10 @@ with a small subset of Domain-Driven Design
   ([ADR 0007](adr/0007-merged-work-and-orphans.md)).
 - **Cutoff**: now minus `--older-than`. A worktree active after it is recent.
 - **Cleanup rule**: decides whether deleting an inactive worktree loses work,
-  through the merge checks, the orphan check and the local-changes check
-  ([rule.rs](../../src/rule.rs)).
+  through the merge checks, the orphan check and the local-changes check, and
+  which branch may be deleted with it ([rule.rs](../../src/rule.rs)).
+- **Verdict**: the rule's answer for one worktree: safe with the check that
+  showed it, or unsafe with the reason. The plan turns it into an assessment.
 - **Merge check**: the patch check, tree check or subject match that shows a
   worktree's commits are in the default branch
   ([ADR 0008](adr/0008-local-upstream-and-subject-match.md)).
@@ -38,14 +40,14 @@ with a small subset of Domain-Driven Design
   reason and whether `--force` may delete it anyway.
 - **Kept worktree**: a worktree that is locked or contains a worktree it must
   not delete. It is skipped and `--force` can't override that.
-- **Cleanup plan**: the aggregate of all assessed worktrees, built fresh by both
+- **Cleanup plan**: the `Plan` aggregate root with all assessed worktrees, built fresh by both
   commands ([ADR 0009](adr/0009-apply-without-paths.md)).
 
 The code has three bounded contexts. T3's state speaks of threads, projects and
 worktree paths. Git speaks of repositories, refs and linked worktrees. The
 cleanup model in between uses the terms above. `store` and `git` are the adapters
 that translate between them, so T3's table and column names stay in `store`.
-`store` keeps T3's word, a thread's project root; `plan` reads it as the
+`store` names T3's workspace root `project_root`, and `plan` reads it as the
 worktree's repository.
 
 ## Context

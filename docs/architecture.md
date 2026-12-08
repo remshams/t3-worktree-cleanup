@@ -11,8 +11,10 @@ T3's cleanup rules, as recorded in [ADR 0005](adr/0005-own-cleanup-rule.md).
 Both commands build the same plan, as recorded in
 [ADR 0007](adr/0007-merged-work-and-orphans.md) for merged work and orphaned
 worktrees. `plan` prints it; `apply` deletes the requested
-paths that still qualify in a freshly built plan. Nothing is stored between the
-two commands, so the user confirms paths, not a saved plan.
+paths that still qualify in a freshly built plan, or every inactive worktree
+when no paths are given, as recorded in
+[ADR 0008](adr/0008-apply-without-paths.md). Nothing is stored between the two
+commands, so the user confirms paths or selection options, not a saved plan.
 
 ```mermaid
 flowchart TD
@@ -59,13 +61,15 @@ flowchart TD
    the `.git` file or the project root, has the content of every file git
    wouldn't ignore. It is `skipped` with the unknown files listed otherwise, and
    `skipped` as undecided when the repository is gone.
-6. `apply` finds each requested path in the plan. It skips recent worktrees, and
-   skipped ones unless `--force` is set. `--force` never overrides a skip caused by
-   failed checks. It runs `git worktree remove --force` from the project root,
+6. `apply` finds each requested path in the plan, or takes every worktree in
+   the plan that isn't recent when no paths are given. It skips recent
+   worktrees, and skipped ones unless `--force` is set. `--force` never
+   overrides a skip caused by failed checks. A forced deletion keeps the
+   reasons it was skipped for. It runs `git worktree remove --force` from the project root,
    which also deletes uncommitted, untracked and ignored files, then
    `git branch -D`, and reports the branch's commit SHA. For an orphan it deletes
    the folder and, if the main repository still exists, runs
-   `git worktree prune` there. Results for worktrees that aren't orphaned
+   `git worktree prune` there, adding a failed prune to the reasons. Results for worktrees that aren't orphaned
    carry the repository's `fetchError` if its fetch failed. Orphans never do,
    because they aren't fetched.
 
@@ -79,7 +83,8 @@ flowchart TD
   directory layout.
 - `src/plan.rs`: grouping, fetching, the inactivity rule, the merge and orphan
   guards and the JSON plan.
-- `src/apply.rs`: deletion of worktrees and orphans, and per-path results.
+- `src/apply.rs`: selection of the requested or all inactive worktrees, their
+  deletion, including orphans, and per-path results.
 - `src/git.rs`: git commands, including the merge checks and the read-only orphan
   file check. It knows nothing about T3.
 
@@ -102,7 +107,8 @@ flowchart TD
 ## Output and exit codes
 
 Results go to stdout as JSON. Errors that stop the tool go to stderr. `apply`
-continues after a failed path and reports one result per path. Exit codes:
+continues after a failed path and reports one result per path, or per inactive
+worktree when no paths are given. Exit codes:
 
 - `0`: success, including skipped paths.
 - `1`: `apply` failed for at least one path.

@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 /// Delete T3 Code worktrees whose threads have been inactive for a while.
 ///
-/// Run `plan` to preview, then `apply` with the paths to delete. Both print JSON
+/// Run `plan` to preview, then `apply` with the paths to delete, or `apply`
+/// without paths to delete every worktree that qualifies. Both print JSON
 /// and run `git fetch --all --prune` once per repository first. Uncommitted, untracked
 /// and ignored files, including nested repositories, are deleted with the
 /// worktree. Worktrees with commits that no remote branch has and that aren't
@@ -29,15 +30,23 @@ pub enum Command {
     /// List inactive worktrees and whether they can be deleted.
     Plan(SelectionArgs),
     /// Delete the given worktrees if they still qualify.
+    ///
+    /// Without paths, acts on every worktree older than the cutoff: it deletes
+    /// every candidate and reports the skipped ones. With `--force` and no
+    /// paths, it deletes every worktree older than the cutoff, including skipped
+    /// and orphaned ones, unless its checks failed. Recent worktrees are never
+    /// deleted.
     Apply {
         #[command(flatten)]
         selection: SelectionArgs,
         /// Also delete worktrees with unmerged commits, and orphaned worktrees with
-        /// unknown files or a missing repository.
+        /// unknown files or a missing repository. Worktrees whose checks failed
+        /// are still skipped. The result keeps the reasons each forced deletion
+        /// was skipped for, and the branch name and SHA to restore it.
         #[arg(long)]
         force: bool,
-        /// Worktree paths from `plan`.
-        #[arg(required = true)]
+        /// Worktree paths from `plan`. Without paths, every worktree older than
+        /// the cutoff.
         paths: Vec<PathBuf>,
     },
 }

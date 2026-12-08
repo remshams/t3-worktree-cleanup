@@ -51,8 +51,8 @@ Recent worktrees are never deleted, not even with `--force`.
   `--repo` repository, `project` is the main worktree's folder name. Their
   activity is the newest of their HEAD reflog and index modification times and
   HEAD's commit date. Uncommitted and untracked files keep them unless
-  `--force` is given; ignored files don't. The main worktree, a T3 project root
-  and a `--repo` path are never deleted, even when they are linked worktrees.
+  `--force` is given; ignored files don't. The main worktree and worktrees that
+  are or contain a T3 project root or a `--repo` path are never deleted.
   When git's records can't be read, the worktree counts as active.
   Directories aren't scanned for repositories.
 - **Locked worktrees** (`git worktree lock`) are always skipped, even with

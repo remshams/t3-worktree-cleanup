@@ -39,7 +39,8 @@ pub enum Assessment {
     /// example `merged into origin/main (patch check)`.
     Candidate { qualified_by: String },
     /// Inactive, but deleting it may lose commits or files that exist nowhere
-    /// else. Not `forceable` when a check failed or the worktree is kept.
+    /// else, the worktree is kept, or a check failed. Not `forceable` in the
+    /// last two cases.
     Skipped { reason: String, forceable: bool },
 }
 
@@ -114,7 +115,8 @@ pub struct Worktree {
     pub kept: Option<String>,
     pub last_activity_at: Timestamp,
     pub size_bytes: u64,
-    /// Branch checked out in the worktree; `None` for a detached HEAD.
+    /// Branch checked out in the worktree; `None` for a detached HEAD, an
+    /// orphan, a kept or recent worktree, or when git can't tell.
     pub branch: Option<String>,
     /// Whether deleting the worktree also deletes `branch`.
     pub delete_branch: bool,

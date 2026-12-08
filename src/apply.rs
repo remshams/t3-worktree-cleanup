@@ -50,9 +50,9 @@ pub fn apply(plan: &Plan, paths: &[PathBuf], force: bool) -> Vec<Outcome> {
                 ),
                 Some(worktree) => Outcome {
                     // Orphans aren't fetched.
-                    fetch_error: (!worktree.orphaned)
-                        .then(|| plan.fetch_error(&worktree.project_root))
-                        .flatten()
+                    fetch_error: plan
+                        .fetch_error(&worktree.project_root)
+                        .filter(|_| !worktree.orphaned)
                         .map(str::to_string),
                     ..apply_one(worktree, force)
                 },

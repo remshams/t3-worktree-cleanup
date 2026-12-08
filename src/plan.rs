@@ -63,9 +63,9 @@ pub struct Worktree {
     pub qualified_by: Option<String>,
     /// The worktree's `.git` file points to git metadata that no longer exists.
     pub orphaned: bool,
-    /// Why a lock keeps the worktree, see `lock_reason`.
+    /// Why the worktree is kept even with `--force`, see `keep_reason`.
     #[serde(skip)]
-    pub locked: Option<String>,
+    pub kept: Option<String>,
     /// False when the safety checks failed, so `--force` can't override the skip.
     #[serde(skip)]
     pub forceable: bool,
@@ -173,7 +173,7 @@ impl Plan {
             !roots.iter().any(|root| root.starts_with(&path))
         });
         for worktree in &mut worktrees {
-            worktree.locked = lock_reason(&listed, &canonical(&worktree.path));
+            worktree.kept = keep_reason(&listed, &canonical(&worktree.path), worktree.origin);
             // Only folders in T3's worktrees directory count as orphans, so a
             // stale checkout elsewhere is never deleted with `remove_dir_all`.
             worktree.orphaned &= t3_folders.contains(&canonical(&worktree.path));
@@ -183,7 +183,7 @@ impl Plan {
         }
         let repositories: BTreeSet<PathBuf> = worktrees
             .iter()
-            .filter(|w| !w.orphaned && w.locked.is_none() && w.last_activity_at <= cutoff)
+            .filter(|w| !w.orphaned && w.kept.is_none() && w.last_activity_at <= cutoff)
             .map(|w| w.project_root.clone())
             .collect();
         let fetch_failures = fetch(&repositories);
@@ -420,7 +420,7 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
         reasons: Vec::new(),
         qualified_by: None,
         orphaned,
-        locked: None,
+        kept: None,
         forceable: false,
         last_activity_at,
         size_bytes: 0,
@@ -448,7 +448,7 @@ enum Verdict {
 
 fn evaluate(worktree: &mut Worktree) {
     worktree.size_bytes = dir_size(&worktree.path);
-    let verdict = if let Some(reason) = &worktree.locked {
+    let verdict = if let Some(reason) = &worktree.kept {
         Err(anyhow::anyhow!(reason.clone()))
     } else if worktree.orphaned {
         orphan_verdict(worktree)
@@ -477,20 +477,31 @@ fn evaluate(worktree: &mut Worktree) {
     };
 }
 
-/// Why a lock keeps the worktree at `path`, even with `--force`: git locked it,
-/// or a locked worktree sits inside it, which deleting `path` would delete too.
-fn lock_reason(listed: &BTreeMap<PathBuf, ListedWorktree>, path: &Path) -> Option<String> {
+/// Why the worktree at `path` is kept even with `--force`: git locked it, or
+/// deleting it would also delete a linked worktree inside it. In a T3 worktree
+/// only a locked one inside counts, as T3 worktrees lose what they contain.
+fn keep_reason(
+    listed: &BTreeMap<PathBuf, ListedWorktree>,
+    path: &Path,
+    origin: Origin,
+) -> Option<String> {
     listed
         .iter()
         .filter(|(other, _)| other.starts_with(path))
         .find_map(|(other, worktree)| {
-            Some(match worktree.locked.as_deref()? {
-                _ if other != path => {
-                    format!("contains the locked worktree {}", other.display())
-                }
-                "" => "locked".into(),
-                reason => format!("locked: {reason}"),
-            })
+            let lock = worktree.locked.as_deref();
+            if other == path {
+                return lock.map(|reason| match reason {
+                    "" => "locked".into(),
+                    reason => format!("locked: {reason}"),
+                });
+            }
+            let inner = match lock {
+                Some(_) => "locked worktree",
+                None if origin == Origin::Git && other.is_dir() => "worktree",
+                None => return None,
+            };
+            Some(format!("contains the {inner} {}", other.display()))
         })
 }
 

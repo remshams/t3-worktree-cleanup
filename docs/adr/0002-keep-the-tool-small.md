@@ -2,8 +2,9 @@
 
 ## Status
 
-Partially superseded by [ADR 0009](0009-apply-without-paths.md); all other
-decisions remain accepted.
+Partially superseded by [ADR 0009](0009-apply-without-paths.md) and
+[ADR 0010](0010-worktrees-found-through-git.md); all other decisions remain
+accepted.
 
 ## Date
 

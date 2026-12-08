@@ -30,7 +30,14 @@ that can't be listed stops the tool. The main worktree and bare repositories
 are never candidates. Each worktree reports an `origin`: `t3` when threads use
 it or it's an orphan in T3's worktrees directory, `git` when only git lists it.
 `--project` matches a git worktree by its T3 project or, for `--repo`, by the
-main worktree's folder name or root.
+main worktree's folder name or root, which then also fill `project` and
+`projectRoot`.
+
+This record supersedes one clause of [ADR 0004](0004-read-t3-state-locally.md):
+"Read the state database with a read-only connection, in one query." The tool
+reads threads and projects in two read-only queries. It also supersedes one
+clause of [ADR 0002](0002-keep-the-tool-small.md) for worktrees that git lists:
+"No orphan cleanup: folders that no thread references are left to the user."
 
 Activity follows this order:
 

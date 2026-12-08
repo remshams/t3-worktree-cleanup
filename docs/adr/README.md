@@ -30,9 +30,9 @@ commits and code review.
 | Record | Title | Status |
 | --- | --- | --- |
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
-| [0002](0002-keep-the-tool-small.md) | Keep the tool small and handle realistic failures | Partially superseded by [0009](0009-apply-without-paths.md) |
+| [0002](0002-keep-the-tool-small.md) | Keep the tool small and handle realistic failures | Partially superseded by [0009](0009-apply-without-paths.md) and [0010](0010-worktrees-found-through-git.md) |
 | [0003](0003-quality-gates.md) | Gate quality with Clippy, coverage, CRAP and mutation testing | Accepted |
-| [0004](0004-read-t3-state-locally.md) | Read T3 state locally and change it only through git | Partially superseded by [0007](0007-merged-work-and-orphans.md) |
+| [0004](0004-read-t3-state-locally.md) | Read T3 state locally and change it only through git | Partially superseded by [0007](0007-merged-work-and-orphans.md) and [0010](0010-worktrees-found-through-git.md) |
 | [0005](0005-own-cleanup-rule.md) | Apply one inactivity rule to every worktree | Partially superseded by [0006](0006-delete-local-changes.md) |
 | [0006](0006-delete-local-changes.md) | Delete uncommitted and untracked files with the worktree | Partially superseded by [0007](0007-merged-work-and-orphans.md) and [0010](0010-worktrees-found-through-git.md) |
 | [0007](0007-merged-work-and-orphans.md) | Fetch first, treat merged work as safe and handle orphaned worktrees | Partially superseded by [0008](0008-local-upstream-and-subject-match.md) |

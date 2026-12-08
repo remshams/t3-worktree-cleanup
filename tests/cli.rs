@@ -865,3 +865,19 @@ fn orphan_falls_back_to_the_project_root() {
     assert_eq!(entry["status"], "candidate");
     assert_eq!(entry["projectRoot"], fixture.root().to_str().unwrap());
 }
+
+#[test]
+fn orphan_git_file_outside_a_dot_git_directory_names_no_repository() {
+    let fixture = Fixture::new();
+    let odd = fixture.dir.path().join("t3/worktrees/odd/odd");
+    std::fs::create_dir_all(&odd).unwrap();
+    // Three levels up is the `demo` repository, but the path isn't `.git/worktrees/<name>`.
+    let git_dir = fixture.root().join("bare/worktrees/odd");
+    std::fs::write(odd.join(".git"), format!("gitdir: {}", git_dir.display())).unwrap();
+
+    let (_, plan) = fixture.run(&["plan", "--older-than", "0h"]);
+
+    let entry = Fixture::worktree_entry(&plan, &odd);
+    assert_eq!(entry["status"], "skipped");
+    assert_eq!(entry["projectRoot"], "");
+}

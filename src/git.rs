@@ -82,35 +82,34 @@ pub fn unpushed_commits(worktree: &Path) -> Result<usize> {
     .parse()?)
 }
 
-/// The branch `origin/HEAD` points to. Without `origin/HEAD`, `main` or `master`
-/// if `origin` has one of them.
+/// The branch `origin/HEAD` points to, else `main` or `master`, whichever
+/// `origin` has first. A dangling `origin/HEAD` counts as missing.
 pub fn default_branch(repo: &Path) -> Option<String> {
-    if let Ok(reference) = git(
+    let head = git(
         repo,
         &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-    ) {
-        return reference.strip_prefix("origin/").map(str::to_string);
-    }
-    ["main", "master"]
-        .into_iter()
+    )
+    .ok();
+    let head = head
+        .as_deref()
+        .and_then(|name| name.strip_prefix("origin/"));
+    head.into_iter()
+        .chain(["main", "master"])
         .find(|name| {
-            git(
-                repo,
-                &[
-                    "rev-parse",
-                    "--verify",
-                    "--quiet",
-                    &format!("refs/remotes/origin/{name}"),
-                ],
-            )
-            .is_ok()
+            let reference = format!("refs/remotes/origin/{name}");
+            git(repo, &["rev-parse", "--verify", "--quiet", &reference]).is_ok()
         })
         .map(str::to_string)
 }
 
 /// Whether `upstream` has a commit with the same patch as every commit on HEAD
-/// that it lacks, as after a rebase merge.
+/// that it lacks, as after a rebase merge. `git cherry` ignores merge commits,
+/// which can hold changes of their own, so HEAD must have none.
 pub fn patch_merged(worktree: &Path, upstream: &str) -> Result<bool> {
+    let range = format!("{upstream}..HEAD");
+    if git(worktree, &["rev-list", "--count", "--merges", &range])? != "0" {
+        return Ok(false);
+    }
     let cherry = git(worktree, &["cherry", upstream, "HEAD"])?;
     Ok(!cherry.lines().any(|line| line.starts_with('+')))
 }
@@ -131,7 +130,13 @@ pub fn tree_merged(worktree: &Path, upstream: &str) -> Result<bool> {
     ];
     let output = output(
         worktree,
-        &["merge-tree", "--write-tree", upstream, "HEAD"],
+        &[
+            "merge-tree",
+            "--write-tree",
+            "--allow-unrelated-histories",
+            upstream,
+            "HEAD",
+        ],
         &env,
         None,
     )?;

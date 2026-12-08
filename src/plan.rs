@@ -313,7 +313,9 @@ fn evaluate(worktree: &mut Worktree) {
         worktree.delete_branch = worktree
             .branch
             .as_deref()
-            .is_some_and(|branch| !is_protected(&worktree.project_root, branch));
+            // The worktree's path, so protection reads the same config as the
+            // merge checks.
+            .is_some_and(|branch| !is_protected(&worktree.path, branch));
         commit_verdict(&worktree.path, worktree.branch.as_deref())
     };
     (worktree.status, worktree.forceable) = match verdict {

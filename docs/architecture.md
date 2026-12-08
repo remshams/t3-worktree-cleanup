@@ -34,8 +34,9 @@ flowchart TD
    of the selected projects and drops paths that no longer exist. Threads of other
    projects in a kept worktree still count as activity. Folders in T3's worktrees
    directory whose `.git` file points to missing git metadata join as orphaned
-   worktrees, also when no thread uses them. Symlinked folders are skipped. Those take their activity from the folder's modification time. A
-   worktree is `recent` if it was active after the cutoff.
+   worktrees, also when no thread uses them. Symlinked folders are skipped.
+   Orphans without threads take their activity from the folder's modification
+   time. A worktree is `recent` if it was active after the cutoff.
 3. `plan` runs `git fetch --prune` once per repository with inactive,
    non-orphaned worktrees, in parallel. A failed fetch lands in `fetchFailures`
    and the checks use local refs.

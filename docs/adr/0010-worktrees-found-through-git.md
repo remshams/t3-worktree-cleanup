@@ -26,8 +26,9 @@ have no T3 activity, and someone may edit them by hand.
 The plan also covers the linked worktrees of every T3 project's repository,
 including deleted and archived projects, and of each repository given with
 `--repo`. A project root that isn't a git repository is skipped; a `--repo`
-that can't be listed stops the tool. The main worktree and bare repositories
-are never candidates. Each worktree reports an `origin`: `t3` when threads use
+that can't be listed stops the tool. The main worktree, bare repositories, T3
+project roots and `--repo` paths are never candidates, even when they are
+linked worktrees of another repository. Each worktree reports an `origin`: `t3` when threads use
 it or it's an orphan in T3's worktrees directory, `git` when only git lists it.
 `--project` matches a git worktree by its T3 project or, for `--repo`, by the
 main worktree's folder name or root, which then also fill `project` and
@@ -45,6 +46,7 @@ Activity follows this order:
    [ADR 0005](0005-own-cleanup-rule.md), even when git shows newer activity.
 2. A worktree without threads that git lists takes the newest of the
    modification times of its HEAD reflog and index and HEAD's committer date.
+   When none of them can be read, it counts as active now.
    The tool reads local changes with `git --no-optional-locks status`, so its
    own check doesn't refresh the index and count as activity.
 3. An orphan without threads keeps the folder's modification time from

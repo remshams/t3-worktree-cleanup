@@ -46,14 +46,12 @@ fn git_raw(
 
 /// Config that changes what git prints, set for every command so the user's or
 /// the repository's config can't change what the checks read. Add a setting
-/// here, not as a flag on one command.
-const PINNED_CONFIG: [&str; 4] = [
+/// here, not as a flag on one command, unless no single key covers it: the
+/// `submodule.<name>.ignore` settings in `.gitmodules` need
+/// `--ignore-submodules=none` on the command.
+const PINNED_CONFIG: [&str; 2] = [
     // Subjects compare as UTF-8, so different subjects can't decode alike.
     "i18n.logOutputEncoding=UTF-8",
-    // Hidden submodule changes would leave a commit with an empty patch that
-    // counts as merged.
-    "diff.ignoreSubmodules=none",
-    "diff.submodule=short",
     "log.showSignature=false",
 ];
 
@@ -203,6 +201,10 @@ fn patch_ids(worktree: &Path, range: &str) -> Result<Vec<(String, String)>> {
             "--no-ext-diff",
             "--no-textconv",
             "--no-renames",
+            // Config and `.gitmodules` can hide submodule changes, which would
+            // leave a commit with an empty patch that counts as merged.
+            "--ignore-submodules=none",
+            "--submodule=short",
             // `patch-id` hashes binary changes by their full blob IDs.
             "--full-index",
             range,

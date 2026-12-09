@@ -81,16 +81,17 @@ fn apply_found(plan: &Plan, worktree: &Worktree, force: bool) -> Outcome {
 }
 
 fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
+    let path = worktree.path.as_path();
     match &worktree.assessment {
         Assessment::Recent => {
             return outcome(
-                worktree.path.as_path(),
+                path,
                 OutcomeStatus::Skipped,
                 "active within the selected period",
             );
         }
         Assessment::Skipped { reason, forceable } if !force || !forceable => {
-            return outcome(worktree.path.as_path(), OutcomeStatus::Skipped, reason);
+            return outcome(path, OutcomeStatus::Skipped, reason);
         }
         _ => {}
     }
@@ -102,12 +103,8 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
         .branch
         .as_deref()
         .and_then(|branch| git::branch_sha(repo, branch).ok());
-    if let Err(error) = git::remove_worktree(repo, worktree.path.as_path()) {
-        return outcome(
-            worktree.path.as_path(),
-            OutcomeStatus::Failed,
-            &error.to_string(),
-        );
+    if let Err(error) = git::remove_worktree(repo, path) {
+        return outcome(path, OutcomeStatus::Failed, &error.to_string());
     }
     let branch = worktree.branch.clone().map(|name| {
         let result = if worktree.delete_branch {
@@ -124,7 +121,7 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
         }
     });
     Outcome {
-        path: worktree.path.as_path().to_path_buf(),
+        path: path.to_path_buf(),
         status: OutcomeStatus::Deleted,
         // A forced deletion keeps the reasons it was skipped for.
         reasons: worktree.assessment.reasons(),
@@ -137,12 +134,9 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
 /// forget the worktree. A failed prune is added to the reasons but doesn't
 /// fail the path.
 fn delete_orphan(worktree: &Worktree) -> Outcome {
-    if let Err(error) = fs::remove_dir_all(worktree.path.as_path()) {
-        return outcome(
-            worktree.path.as_path(),
-            OutcomeStatus::Failed,
-            &error.to_string(),
-        );
+    let path = worktree.path.as_path();
+    if let Err(error) = fs::remove_dir_all(path) {
+        return outcome(path, OutcomeStatus::Failed, &error.to_string());
     }
     let repo = worktree.repository.as_path();
     let mut reasons = worktree.assessment.reasons();
@@ -152,7 +146,7 @@ fn delete_orphan(worktree: &Worktree) -> Outcome {
         reasons.push(error.to_string());
     }
     Outcome {
-        path: worktree.path.as_path().to_path_buf(),
+        path: path.to_path_buf(),
         status: OutcomeStatus::Deleted,
         reasons,
         branch: None,

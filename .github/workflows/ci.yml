@@ -30,7 +30,7 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      - run: make fmt-check lint deps
+      - run: make fmt-check lint deps docs
 
   test:
     runs-on: ubuntu-latest

@@ -2,6 +2,7 @@
 //! still qualify.
 
 use crate::git;
+use crate::path::CanonicalPath;
 use crate::plan::{Assessment, Plan, Worktree};
 use serde::Serialize;
 use std::fs;
@@ -54,16 +55,20 @@ pub fn apply(plan: &Plan, paths: &[PathBuf], force: bool) -> Vec<Outcome> {
     }
     paths
         .iter()
-        .map(
-            |path| match plan.worktrees.iter().find(|w| same_path(&w.path, path)) {
+        .map(|path| {
+            match plan
+                .worktrees
+                .iter()
+                .find(|w| CanonicalPath::new(&w.path) == CanonicalPath::new(path))
+            {
                 None => outcome(
                     path,
                     OutcomeStatus::Failed,
                     "not a worktree matching the selection",
                 ),
                 Some(worktree) => apply_found(plan, worktree, force),
-            },
-        )
+            }
+        })
         .collect()
 }
 
@@ -95,7 +100,7 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
     if worktree.orphaned {
         return delete_orphan(worktree);
     }
-    let repo = &worktree.repository;
+    let repo = worktree.repository.as_path();
     let sha = worktree
         .branch
         .as_deref()
@@ -113,7 +118,7 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
             deleted: result.is_ok(),
             note: result.err(),
             name,
-            repository: repo.clone(),
+            repository: repo.to_path_buf(),
             sha,
         }
     });
@@ -134,7 +139,7 @@ fn delete_orphan(worktree: &Worktree) -> Outcome {
     if let Err(error) = fs::remove_dir_all(&worktree.path) {
         return outcome(&worktree.path, OutcomeStatus::Failed, &error.to_string());
     }
-    let repo = &worktree.repository;
+    let repo = worktree.repository.as_path();
     let mut reasons = worktree.assessment.reasons();
     if git::is_repository(repo)
         && let Err(error) = git::prune_worktrees(repo)
@@ -158,9 +163,4 @@ fn outcome(path: &Path, status: OutcomeStatus, reason: &str) -> Outcome {
         branch: None,
         fetch_error: None,
     }
-}
-
-fn same_path(a: &Path, b: &Path) -> bool {
-    let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    canonical(a) == canonical(b)
 }

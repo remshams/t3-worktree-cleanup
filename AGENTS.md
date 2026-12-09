@@ -51,6 +51,21 @@ through `MUTATION_BASE`; `make mutants-all` reports every surviving mutant.
 Tests must never touch the real `~/.t3`. Use the temporary T3 home and git
 repositories in `tests/cli.rs`.
 
+## Rules and what enforces them
+
+When a reviewer corrects a mistake, fix it, then add its rule here with the
+check that enforces it. A rule that only review enforces and that is broken
+again needs a check in the same change.
+
+| Rule | Enforced by |
+| ---- | ----------- |
+| Config that changes git's output is set in `PINNED_CONFIG` in `src/git.rs`, not as a flag on one command | Every git command runs through `git::output`, which passes `PINNED_CONFIG`; e2e tests set hostile encoding and submodule config |
+| Every JSON field the CLI prints is documented in `skills/t3-worktree-cleanup/SKILL.md` | `assert_documented` in `tests/cli.rs`, run on the output of every e2e test |
+| Agent instructions live in `AGENTS.md` only | `CLAUDE.md` is a symlink to `AGENTS.md` |
+| Formatting, lints, tests, advisories, coverage and CRAP pass | `make check`, which CI runs too |
+| Tests never touch the real `~/.t3` | Review only |
+| One component or module scope per commit | Review only |
+
 ## GitHub issues
 
 Follow the [GitHub issue guide](docs/github-issues.md) when creating or updating an

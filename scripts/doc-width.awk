@@ -2,6 +2,7 @@
 # Code blocks, tables, headings and front matter are exempt. Wrap the whole
 # paragraph again when an edit makes a line too long. Run it with LC_ALL=C, so
 # every awk counts bytes and local runs match CI.
+FNR == 1 { fence = 0; front = 0 }
 FNR == 1 && $0 == "---" { front = 1; next }
 front { if ($0 == "---") front = 0; next }
 /^[[:space:]]*```/ { fence = !fence; next }

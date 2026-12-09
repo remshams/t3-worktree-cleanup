@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # New advisories appear without a code change, so check main every week.
+  schedule:
+    - cron: "0 6 * * 1"
   workflow_dispatch:
     inputs:
       mutants_all:
@@ -27,7 +30,7 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      - run: make fmt-check lint
+      - run: make fmt-check lint deps
 
   test:
     runs-on: ubuntu-latest

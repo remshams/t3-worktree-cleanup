@@ -59,7 +59,7 @@ again needs a check in the same change.
 
 | Rule | Enforced by |
 | ---- | ----------- |
-| Config that changes git's output is set in `PINNED_CONFIG` in `src/git.rs`, not as a flag on one command; settings without a single key, such as `submodule.<name>.ignore`, keep their flag | Clippy's `disallowed_methods` in `clippy.toml` allows `Command::new` only in `git::output`, which passes `PINNED_CONFIG`; e2e tests set hostile log encoding, `diff.ignoreSubmodules` and `.gitmodules` config |
+| Config that changes git's output is set in `PINNED_CONFIG` in `src/git.rs`, not as a flag on one command; settings without a single key, such as `submodule.<name>.ignore`, keep their flag | Clippy's `disallowed_methods` in `clippy.toml` allows `Command::new` in `src/` only in `git::output`, which passes `PINNED_CONFIG`; e2e tests set hostile log encoding, `diff.ignoreSubmodules` and `.gitmodules` config |
 | Every JSON field the CLI prints is documented in `skills/t3-worktree-cleanup/SKILL.md` | `assert_documented` in `tests/cli.rs`, run on the output of every e2e test that uses `Fixture::run` |
 | Agent instructions live in `AGENTS.md` only | `CLAUDE.md` is a symlink to `AGENTS.md` |
 | Formatting, lints, tests, advisories, coverage and CRAP pass | `make check`; CI runs the same make targets |

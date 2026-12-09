@@ -40,3 +40,4 @@ commits and code review.
 | [0009](0009-apply-without-paths.md) | Apply every inactive worktree when no paths are given | Accepted |
 | [0010](0010-worktrees-found-through-git.md) | Clean up worktrees that only git knows | Partially superseded by [0011](0011-architecture-standard-and-ddd-subset.md) |
 | [0011](0011-architecture-standard-and-ddd-subset.md) | Describe the architecture with the shared standard and a small DDD subset | Accepted |
+| [0012](0012-canonical-paths.md) | Compare worktree and repository paths as canonical paths | Accepted |

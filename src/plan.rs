@@ -2,6 +2,7 @@
 //! lists and orphaned folders, and assesses each inactive one with the rule.
 
 use crate::git;
+use crate::path::CanonicalPath;
 use crate::rule::{self, Verdict};
 use crate::store::{ProjectRow, ThreadRow, WorktreeFolder};
 use anyhow::Context;
@@ -105,7 +106,7 @@ pub struct Worktree {
     /// an orphaned worktree the main repository its `.git` file names when that
     /// still exists. For a worktree only git knows outside T3's projects, the
     /// repository's main worktree.
-    pub repository: PathBuf,
+    pub repository: CanonicalPath,
     #[serde(flatten)]
     pub assessment: Assessment,
     /// The worktree's `.git` file points to git metadata that no longer exists.
@@ -127,7 +128,7 @@ pub struct Worktree {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FetchFailure {
-    pub repository: PathBuf,
+    pub repository: CanonicalPath,
     pub error: String,
 }
 
@@ -158,16 +159,19 @@ impl Plan {
     ) -> anyhow::Result<Plan> {
         let cutoff = now - selection.older_than;
         let listed = linked_worktrees(projects, &selection.repositories)?;
-        let roots: BTreeSet<PathBuf> = projects
+        let roots: BTreeSet<CanonicalPath> = projects
             .iter()
             .map(|project| &project.root)
             .chain(&selection.repositories)
-            .map(|root| canonical(root))
+            .map(|root| CanonicalPath::new(root))
             .collect();
-        let t3_folders: BTreeSet<PathBuf> = folders.iter().map(|f| canonical(&f.path)).collect();
-        let used: BTreeSet<PathBuf> = threads
+        let t3_folders: BTreeSet<CanonicalPath> = folders
             .iter()
-            .map(|t| canonical(&t.worktree_path))
+            .map(|f| CanonicalPath::new(&f.path))
+            .collect();
+        let used: BTreeSet<CanonicalPath> = threads
+            .iter()
+            .map(|t| CanonicalPath::new(&t.worktree_path))
             .collect();
         let unused = unused_orphans(&threads, &used, folders);
         let mut groups: BTreeMap<PathBuf, Vec<ThreadRow>> = BTreeMap::new();
@@ -177,7 +181,7 @@ impl Plan {
                 .or_default()
                 .push(thread);
         }
-        let selected = |title: &str, id: &str, root: &Path| {
+        let selected = |title: &str, id: &str, root: &CanonicalPath| {
             selection.projects.is_empty()
                 || selection
                     .projects
@@ -186,9 +190,13 @@ impl Plan {
         };
         // Filter whole worktrees, so threads of other projects still count as activity.
         groups.retain(|_, threads| {
-            threads
-                .iter()
-                .any(|t| selected(&t.project_title, &t.project_id, &t.project_root))
+            threads.iter().any(|t| {
+                selected(
+                    &t.project_title,
+                    &t.project_id,
+                    &CanonicalPath::new(&t.project_root),
+                )
+            })
         });
         let mut worktrees: Vec<Worktree> = groups
             .into_iter()
@@ -203,7 +211,7 @@ impl Plan {
             .chain(
                 listed
                     .iter()
-                    .filter(|(path, _)| !used.contains(*path) && path.is_dir())
+                    .filter(|(path, _)| !used.contains(*path) && path.as_path().is_dir())
                     .filter(|(_, w)| {
                         w.projects
                             .iter()
@@ -214,19 +222,20 @@ impl Plan {
             .collect();
         // A project root or `--repo` path may be, or sit inside, a linked worktree.
         worktrees.retain(|worktree| {
-            let path = canonical(&worktree.path);
+            let path = CanonicalPath::new(&worktree.path);
             !roots.iter().any(|root| root.starts_with(&path))
         });
         for worktree in &mut worktrees {
-            worktree.kept = keep_reason(&listed, &canonical(&worktree.path), worktree.origin);
+            let path = CanonicalPath::new(&worktree.path);
+            worktree.kept = keep_reason(&listed, &path, worktree.origin);
             // Only folders in T3's worktrees directory count as orphans, so a
             // stale checkout elsewhere is never deleted with `remove_dir_all`.
-            worktree.orphaned &= t3_folders.contains(&canonical(&worktree.path));
+            worktree.orphaned &= t3_folders.contains(&path);
             if worktree.orphaned {
                 worktree.repository = orphan_repository(&worktree.path, &worktree.repository);
             }
         }
-        let repositories: BTreeSet<PathBuf> = worktrees
+        let repositories: BTreeSet<CanonicalPath> = worktrees
             .iter()
             .filter(|w| !w.orphaned && w.kept.is_none() && w.last_activity_at <= cutoff)
             .map(|w| w.repository.clone())
@@ -273,24 +282,24 @@ impl Plan {
     }
 
     /// The fetch error of `repository`, if its fetch failed.
-    pub fn fetch_error(&self, repository: &Path) -> Option<&str> {
+    pub fn fetch_error(&self, repository: &CanonicalPath) -> Option<&str> {
         self.fetch_failures
             .iter()
-            .find(|failure| failure.repository == repository)
+            .find(|failure| failure.repository == *repository)
             .map(|failure| failure.error.as_str())
     }
 }
 
-fn matches(project: &str, title: &str, id: &str, root: &Path) -> bool {
-    project == title || project == id || canonical(Path::new(project)) == canonical(root)
+fn matches(project: &str, title: &str, id: &str, root: &CanonicalPath) -> bool {
+    project == title || project == id || CanonicalPath::new(Path::new(project)) == *root
 }
 
 /// Fetches every repository in parallel and returns the failures.
-fn fetch(repositories: &BTreeSet<PathBuf>) -> Vec<FetchFailure> {
+fn fetch(repositories: &BTreeSet<CanonicalPath>) -> Vec<FetchFailure> {
     std::thread::scope(|scope| {
         let fetches: Vec<_> = repositories
             .iter()
-            .map(|repository| (repository, scope.spawn(|| git::fetch(repository))))
+            .map(|repository| (repository, scope.spawn(|| git::fetch(repository.as_path()))))
             .collect();
         fetches
             .into_iter()
@@ -319,7 +328,7 @@ struct Project {
     /// Empty for a `--repo` repository.
     id: String,
     /// T3's project root, else the main worktree or the bare repository.
-    root: PathBuf,
+    root: CanonicalPath,
 }
 
 /// The linked worktrees of the T3 projects' repositories and of
@@ -328,7 +337,7 @@ struct Project {
 fn linked_worktrees(
     projects: &[ProjectRow],
     repositories: &[PathBuf],
-) -> anyhow::Result<BTreeMap<PathBuf, ListedWorktree>> {
+) -> anyhow::Result<BTreeMap<CanonicalPath, ListedWorktree>> {
     let mut listed = BTreeMap::new();
     for project in projects {
         if let Ok(listing) = git::list_worktrees(&project.root) {
@@ -350,26 +359,26 @@ fn linked_worktrees(
 /// Adds the worktrees of one repository. Without a T3 project, the main
 /// worktree's folder name is the project.
 fn add_listing(
-    listed: &mut BTreeMap<PathBuf, ListedWorktree>,
+    listed: &mut BTreeMap<CanonicalPath, ListedWorktree>,
     (main, linked): (PathBuf, Vec<git::LinkedWorktree>),
     project: Option<&ProjectRow>,
 ) {
-    let main = canonical(&main);
+    let main = CanonicalPath::new(&main);
     let project = project.map_or_else(
         || Project {
-            title: folder_name(&main),
+            title: folder_name(main.as_path()),
             id: String::new(),
             root: main.clone(),
         },
         |p| Project {
             title: p.title.clone(),
             id: p.id.clone(),
-            root: canonical(&p.root),
+            root: CanonicalPath::new(&p.root),
         },
     );
     for worktree in linked {
         listed
-            .entry(canonical(&worktree.path))
+            .entry(CanonicalPath::new(&worktree.path))
             .or_insert_with(|| ListedWorktree {
                 locked: worktree.locked,
                 projects: Vec::new(),
@@ -387,18 +396,14 @@ fn folder_name(path: &Path) -> String {
 
 /// A worktree no thread uses. Its activity comes from git's records; when
 /// they can't be read, it counts as active `now`.
-fn from_git(path: &Path, listed: &ListedWorktree, now: Timestamp) -> Worktree {
-    let mut worktree = from_threads(path.to_path_buf(), Vec::new());
+fn from_git(path: &CanonicalPath, listed: &ListedWorktree, now: Timestamp) -> Worktree {
+    let mut worktree = from_threads(path.as_path().to_path_buf(), Vec::new());
     worktree.origin = Origin::Git;
     let project = &listed.projects[0];
     worktree.project = project.title.clone();
     worktree.repository = project.root.clone();
-    worktree.last_activity_at = git::last_activity(path).unwrap_or(now);
+    worktree.last_activity_at = git::last_activity(path.as_path()).unwrap_or(now);
     worktree
-}
-
-fn canonical(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn is_orphaned(path: &Path) -> bool {
@@ -410,23 +415,26 @@ fn is_orphaned(path: &Path) -> bool {
 /// from the folder's modification time.
 fn unused_orphans(
     threads: &[ThreadRow],
-    used: &BTreeSet<PathBuf>,
+    used: &BTreeSet<CanonicalPath>,
     folders: Vec<WorktreeFolder>,
 ) -> Vec<Worktree> {
     folders
         .into_iter()
-        .filter(|folder| !used.contains(&canonical(&folder.path)) && is_orphaned(&folder.path))
+        .filter(|folder| {
+            !used.contains(&CanonicalPath::new(&folder.path)) && is_orphaned(&folder.path)
+        })
         .map(|folder| {
-            let project_dir = canonical(&folder.project_dir);
+            let project_dir = CanonicalPath::new(&folder.project_dir);
             let sibling = threads
                 .iter()
-                .find(|t| canonical(&t.worktree_path).starts_with(&project_dir));
+                .find(|t| CanonicalPath::new(&t.worktree_path).starts_with(&project_dir));
             let (project, repository) = sibling.map_or_else(
-                || (folder.project, PathBuf::new()),
-                |t| (t.project_title.clone(), t.project_root.clone()),
+                || (folder.project, CanonicalPath::default()),
+                |t| (t.project_title.clone(), CanonicalPath::new(&t.project_root)),
             );
             let modified = fs::metadata(&folder.path).and_then(|meta| meta.modified());
-            let mut worktree = from_threads(canonical(&folder.path), Vec::new());
+            let path = CanonicalPath::new(&folder.path).as_path().to_path_buf();
+            let mut worktree = from_threads(path, Vec::new());
             worktree.project = project;
             worktree.repository = repository;
             worktree.last_activity_at = modified
@@ -440,14 +448,15 @@ fn unused_orphans(
 
 /// The main repository of an orphaned worktree: the one its `.git` file names,
 /// else `fallback`, its project's repository. Neither may exist any more.
-fn orphan_repository(orphan: &Path, fallback: &Path) -> PathBuf {
-    let repository = match git::main_repository(orphan) {
-        Some(named) if git::is_repository(&named) || !git::is_repository(fallback) => named,
-        _ => fallback.to_path_buf(),
-    };
-    // A relative `gitdir:` path goes through the orphan, which `apply` deletes
-    // before it prunes.
-    canonical(&repository)
+fn orphan_repository(orphan: &Path, fallback: &CanonicalPath) -> CanonicalPath {
+    match git::main_repository(orphan) {
+        // Canonical, as a relative `gitdir:` path goes through the orphan,
+        // which `apply` deletes before it prunes.
+        Some(named) if git::is_repository(&named) || !git::is_repository(fallback.as_path()) => {
+            CanonicalPath::new(&named)
+        }
+        _ => fallback.clone(),
+    }
 }
 
 /// A recent worktree; `evaluate` decides the status of inactive ones.
@@ -459,7 +468,7 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
         .unwrap_or_default();
     let (project, repository) = threads
         .first()
-        .map(|t| (t.project_title.clone(), canonical(&t.project_root)))
+        .map(|t| (t.project_title.clone(), CanonicalPath::new(&t.project_root)))
         .unwrap_or_default();
     let orphaned = is_orphaned(&path);
     Worktree {
@@ -497,7 +506,7 @@ fn evaluate(worktree: &mut Worktree) {
     }
     let inspection = rule::inspect(
         &worktree.path,
-        &worktree.repository,
+        worktree.repository.as_path(),
         worktree.orphaned,
         worktree.origin == Origin::T3,
     );
@@ -520,8 +529,8 @@ fn evaluate(worktree: &mut Worktree) {
 /// deleting it would also delete a linked worktree inside it. In a T3 worktree
 /// only a locked one inside counts, as T3 worktrees lose what they contain.
 fn keep_reason(
-    listed: &BTreeMap<PathBuf, ListedWorktree>,
-    path: &Path,
+    listed: &BTreeMap<CanonicalPath, ListedWorktree>,
+    path: &CanonicalPath,
     origin: Origin,
 ) -> Option<String> {
     listed
@@ -537,10 +546,13 @@ fn keep_reason(
             }
             let inner = match lock {
                 Some(_) => "locked worktree",
-                None if origin == Origin::Git && other.is_dir() => "worktree",
+                None if origin == Origin::Git && other.as_path().is_dir() => "worktree",
                 None => return None,
             };
-            Some(format!("contains the {inner} {}", other.display()))
+            Some(format!(
+                "contains the {inner} {}",
+                other.as_path().display()
+            ))
         })
 }
 

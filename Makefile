@@ -17,9 +17,10 @@ deps:
 	@dups=$$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[0].dependencies | group_by(.name)[] | select((map(.kind) | index("dev")) and (map(.kind) | index(null))) | .[0].name'); \
 	if [ -n "$$dups" ]; then echo "Cargo.toml: remove from [dev-dependencies], [dependencies] already has:" $$dups; exit 1; fi
 
-## Prose in the hand-wrapped Markdown files stays within 80 columns.
+## Prose in the hand-wrapped Markdown files stays within 80 columns. The issue
+## and PR guides keep one line per paragraph and stay out.
 docs:
-	awk -f scripts/doc-width.awk README.md AGENTS.md skills/*/SKILL.md docs/architecture/*.md docs/architecture/adr/*.md
+	LC_ALL=C awk -f scripts/doc-width.awk README.md AGENTS.md skills/*/SKILL.md docs/architecture/*.md docs/architecture/adr/*.md
 
 test:
 	cargo test --locked

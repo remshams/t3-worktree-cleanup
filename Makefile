@@ -1,15 +1,20 @@
 MUTATION_BASE ?= origin/main
 
-.PHONY: check fmt-check lint test deny coverage crap mutants mutants-all
+.PHONY: check fmt-check lint deps test deny coverage crap mutants mutants-all
 
 ## Run every required gate. Run before committing.
-check: fmt-check lint test deny crap
+check: fmt-check lint deps test deny crap
 
 fmt-check:
 	cargo fmt --check
 
 lint:
 	cargo clippy --all-targets --locked -- -D warnings
+
+## Tests already see [dependencies], so a crate listed there needs no dev entry.
+deps:
+	@dups=$$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[0].dependencies | group_by(.name)[] | select((map(.kind) | index("dev")) and (map(.kind) | index(null))) | .[0].name'); \
+	if [ -n "$$dups" ]; then echo "Cargo.toml: remove from [dev-dependencies], [dependencies] already has:" $$dups; exit 1; fi
 
 test:
 	cargo test --locked

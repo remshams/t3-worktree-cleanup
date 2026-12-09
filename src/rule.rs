@@ -222,10 +222,12 @@ fn list_files(paths: &[String]) -> String {
     listed
 }
 
-/// Whether `branch` must survive deletion. The branch the merge checks merge
-/// into is always protected, whatever `DefaultBranch::find` picks. The local
-/// default branch counts as the main checkout or the worktree resolves it,
-/// since a per-worktree `init.defaultBranch` can differ between them.
+/// Whether `branch` must survive deletion. It asks `DefaultBranch::find`, as
+/// the merge checks do, so a change to how they pick the branch they merge into
+/// can't leave that branch deletable. Today the other clauses also cover each
+/// branch `find` returns; they add the cases it skips. The local default
+/// branch counts as the main checkout or the worktree resolves it, since a
+/// per-worktree `init.defaultBranch` can differ between them.
 fn is_protected(repo: &Path, worktree: &Path, branch: &str) -> bool {
     // A failed lookup keeps the branch.
     let merge_target = match DefaultBranch::find(worktree) {

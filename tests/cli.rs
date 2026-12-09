@@ -1461,6 +1461,29 @@ fn orphan_with_a_relative_git_dir_is_pruned_after_deletion() {
 }
 
 #[test]
+fn submodule_changes_count_even_when_gitmodules_ignores_them() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let gitmodules = "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n";
+    commit(&root, ".gitmodules", gitmodules);
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    let pointer = fixture.worktree("pointer");
+    // A submodule pointer to a commit that exists nowhere else.
+    let sha = git(&root, &["rev-parse", "HEAD"]);
+    let gitlink = format!("160000,{sha},sub");
+    git(
+        &pointer,
+        &["update-index", "--add", "--cacheinfo", &gitlink],
+    );
+    git(&pointer, &["commit", "--quiet", "-m", "pointer"]);
+    fixture.thread("t1", &pointer, OLD);
+
+    let entry = &fixture.plan()["worktrees"][0];
+
+    assert_eq!(entry["status"], "skipped");
+}
+
+#[test]
 fn submodule_changes_count_even_when_config_ignores_them() {
     let fixture = Fixture::new();
     let root = fixture.root();

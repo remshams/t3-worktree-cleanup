@@ -354,6 +354,25 @@ fn apply_deletes_the_worktree_and_its_branch() {
 }
 
 #[test]
+fn apply_deletes_a_worktree_named_through_a_symlink() {
+    let fixture = Fixture::new();
+    let old = fixture.worktree("old");
+    let link = fixture.dir.path().join("link");
+    std::os::unix::fs::symlink(&old, &link).unwrap();
+    fixture.thread("t1", &link, OLD);
+    let canonical = std::fs::canonicalize(&old).unwrap();
+
+    let (code, outcomes) = fixture.run(&["apply", link.to_str().unwrap()]);
+
+    assert_eq!(code, 0);
+    assert_eq!(outcomes[0]["status"], "deleted");
+    assert_eq!(outcomes[0]["path"], canonical.to_str().unwrap());
+    assert!(!old.exists());
+    let worktrees = git(&fixture.root(), &["worktree", "list", "--porcelain"]);
+    assert!(!worktrees.contains("old"), "{worktrees}");
+}
+
+#[test]
 fn apply_keeps_the_default_branch() {
     let fixture = Fixture::new();
     let path = fixture.dir.path().join("t3/worktrees/demo/default");

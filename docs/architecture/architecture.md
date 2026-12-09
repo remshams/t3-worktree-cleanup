@@ -92,10 +92,11 @@ flowchart TD
     rule["rule<br>src/rule.rs<br>Domain services: the cleanup rule"]:::module
     apply["apply<br>src/apply.rs<br>Application service: deletes worktrees"]:::module
     git["git<br>src/git.rs<br>Adapter: runs git commands"]:::module
+    path["path<br>src/path.rs<br>Value object: canonical paths"]:::module
     main --> cli & store & plan & apply
-    plan --> store & rule & git
+    plan --> store & rule & git & path
     rule --> git
-    apply --> plan & git
+    apply --> plan & git & path
 ```
 
 - `main`: the composition root. It resolves the T3 home (`T3CODE_HOME` or
@@ -121,9 +122,13 @@ flowchart TD
   per path.
 - `git`: git commands, including the worktree listing, git activity, fetching,
   the merge checks, the local-change count and the read-only orphan file check.
-  It knows nothing about T3.
+  It knows nothing about T3. Every command starts in one function, which pins
+  the config that changes git's output.
+- `path`: the `CanonicalPath` value object. Paths in the plan are compared only
+  in this form, so two names for one folder are the same worktree or
+  repository.
 
-`store` and `git` are leaves, and only `main` wires modules together. The domain
+`store`, `git` and `path` are leaves, and only `main` wires modules together. The domain
 services in `rule` call the `git` adapter directly instead of through an
 interface, which keeps the tool small. Nothing enforces these rules: all modules
 sit in one crate, where every `pub` item is visible to its siblings. Code review

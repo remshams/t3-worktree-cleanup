@@ -13,7 +13,10 @@ with a small subset of Domain-Driven Design
 ## Domain language
 
 - **Worktree**: a linked git worktree the cleanup plan covers. An entity,
-  identified by its path ([plan.rs](../../src/plan.rs)).
+  identified by its canonical path ([plan.rs](../../src/plan.rs)).
+- **Canonical path**: a path with symlinks, `.` and `..` resolved, so two names
+  for one folder are equal. A value object, `CanonicalPath`
+  ([ADR 0012](adr/0012-canonical-paths.md)).
 - **Thread**: a T3 conversation that uses a worktree. Its last activity decides
   whether the worktree is still in use ([ADR 0005](adr/0005-own-cleanup-rule.md)).
 - **Project**: a T3 project. Its root is the main worktree of a repository whose
@@ -124,9 +127,9 @@ flowchart TD
   the merge checks, the local-change count and the read-only orphan file check.
   It knows nothing about T3. Every command starts in one function, which pins
   the config that changes git's output.
-- `path`: the `CanonicalPath` value object. Paths in the plan are compared only
-  in this form, so two names for one folder are the same worktree or
-  repository.
+- `path`: the `CanonicalPath` value object. The plan holds worktree and
+  repository paths in this form, so two names for one folder are the same
+  worktree or repository. `store`, `git` and `rule` keep taking plain paths.
 
 `store`, `git` and `path` are leaves, and only `main` wires modules together. The domain
 services in `rule` call the `git` adapter directly instead of through an

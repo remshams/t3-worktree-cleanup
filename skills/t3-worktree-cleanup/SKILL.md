@@ -17,8 +17,9 @@ show the user what will be deleted and get explicit confirmation before `apply`.
 t3-worktree-cleanup plan [--older-than 4d] [--project <title|id|root>]... [--repo <path>]...
 ```
 
-Add `--base-dir <dir>` when T3 doesn't use `$T3CODE_HOME` or `~/.t3`. For another
-machine, run the same command there, for example `ssh <host> t3-worktree-cleanup plan`.
+Add `--base-dir <dir>` when T3 doesn't use `$T3CODE_HOME` or `~/.t3`. For
+another machine, run the same command there, for example `ssh <host>
+t3-worktree-cleanup plan`.
 
 The output is JSON:
 
@@ -26,14 +27,15 @@ The output is JSON:
 - `candidates`, `candidateBytes`, `skipped`, `recent`: counts and the disk space
   candidates use. Recent worktrees are only counted.
 - `fetchFailures[]`: repositories whose `git fetch --prune` failed, with
-  `repository` and `error`. Their checks used the local refs, which may be stale.
-- `worktrees[]`: `path` (with symlinks resolved), `origin` (`t3` or `git`), `project`, `repository`
-  (the path git runs in for the worktree's repository: the T3 project root,
-  which can sit inside a checkout, the main worktree or a bare repository;
-  empty for an orphan whose repository is unknown), `status` (`candidate` or `skipped`),
-  `reasons`, `qualifiedBy`, `orphaned`, `lastActivityAt`, `sizeBytes`,
-  `branch`, `deleteBranch` and `threads[]` with `id`, `title`, `settledAt` and
-  `lastActivityAt`.
+  `repository` and `error`. Their checks used the local refs, which may be
+  stale.
+- `worktrees[]`: `path` (with symlinks resolved), `origin` (`t3` or `git`),
+  `project`, `repository` (the path git runs in for the worktree's repository:
+  the T3 project root, which can sit inside a checkout, the main worktree or a
+  bare repository; empty for an orphan whose repository is unknown), `status`
+  (`candidate` or `skipped`), `reasons`, `qualifiedBy`, `orphaned`,
+  `lastActivityAt`, `sizeBytes`, `branch`, `deleteBranch` and `threads[]` with
+  `id`, `title`, `settledAt` and `lastActivityAt`.
 
 `qualifiedBy` says why a candidate loses no commits: `all commits are on a
 remote branch`, `merged into origin/<default> (patch check)` for rebase merges,
@@ -97,8 +99,8 @@ path and let the user decide.
 
 ## 3. Apply
 
-Pass the same `--older-than`, `--project`, `--repo` and `--base-dir` options as the
-preview, and either exactly the confirmed paths or, when the user confirmed
+Pass the same `--older-than`, `--project`, `--repo` and `--base-dir` options as
+the preview, and either exactly the confirmed paths or, when the user confirmed
 every candidate, no paths:
 
 ```sh
@@ -128,10 +130,10 @@ refs again; point this out and let the user choose explicit paths instead.
 worktree with `path` (with symlinks resolved, or as given when no worktree
 matches it), `status` (`deleted`, `skipped` or `failed`), `reasons`, `branch`
 (`name`, `repository`, `sha`, `deleted`, `note`) and, when the repository's
-fetch failed, `fetchError`. Orphans have no `branch`. A forced deletion keeps the `reasons`
-it was skipped for, which say what was lost. A deleted orphan's `reasons` also
-mention a failed `git worktree prune`, if any. Exit code 1 means at least one
-worktree failed; 2 means the tool could not run.
+fetch failed, `fetchError`. Orphans have no `branch`. A forced deletion keeps
+the `reasons` it was skipped for, which say what was lost. A deleted orphan's
+`reasons` also mention a failed `git worktree prune`, if any. Exit code 1 means
+at least one worktree failed; 2 means the tool could not run.
 
 Report what was deleted and any failures, and for forced deletions what was
 lost. Include each deleted branch with its SHA so the user can restore it with

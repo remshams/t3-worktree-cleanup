@@ -39,8 +39,8 @@ not run.
 | `apply` | Every candidate older than the cutoff; skipped ones are reported |
 | `apply --force` | Every worktree older than the cutoff, including skipped and orphaned ones, except locked ones, ones that contain them and `git` worktrees that contain another worktree |
 
-`--older-than`, `--project`, `--repo` and `--base-dir` select the worktrees as for `plan`.
-Recent worktrees are never deleted, not even with `--force`.
+`--older-than`, `--project`, `--repo` and `--base-dir` select the worktrees as
+for `plan`. Recent worktrees are never deleted, not even with `--force`.
 
 - **Activity** uses T3's own clock: thread creation, the latest user message and
   the latest run request, start or completion. Renaming, settling or opening a
@@ -62,12 +62,13 @@ Recent worktrees are never deleted, not even with `--force`.
   is skipped, even with `--force`, until the inner one is gone. A T3 worktree is
   deleted with the unlocked worktrees inside it.
 - **Local changes**: in a T3 worktree, uncommitted, untracked and ignored files
-  don't block deletion and are deleted with the worktree. That includes nested git
-  repositories and submodules, with any commits in them that no remote has.
+  don't block deletion and are deleted with the worktree. That includes nested
+  git repositories and submodules, with any commits in them that no remote has.
 - **Fetch**: both commands first run `git fetch --all --prune` once for each
-  repository that has inactive, non-orphaned, unlocked worktrees in the selection. Other
-  repositories aren't fetched. When a fetch fails, for example offline, the checks use the local refs and the
-  output lists the failure in `fetchFailures` (`plan`) or `fetchError` (`apply`).
+  repository that has inactive, non-orphaned, unlocked worktrees in the
+  selection. Other repositories aren't fetched. When a fetch fails, for example
+  offline, the checks use the local refs and the output lists the failure in
+  `fetchFailures` (`plan`) or `fetchError` (`apply`).
 - **Merged work**: a worktree's commits are safe when a remote branch has them,
   when every commit's patch, whitespace included, is on `origin/<default>`
   (rebase merge, like `git cherry`), or
@@ -80,15 +81,14 @@ Recent worktrees are never deleted, not even with `--force`.
   covers commits a rebase changed before they were merged, after which main
   changed the same lines. For a named branch the match must be one of
   `origin/<branch>`'s commits (first parent only, so a merge of main into it
-  doesn't count), and that branch must be merged into the default branch. If
-  the host deleted it after the merge, the fetch prunes it and the check fails.
-  A detached HEAD matches against the default branch's commits since the
-  branches split. This is weaker evidence than the other checks: an unrelated
-  commit with the same subject and author, such as a second `fix lint`, counts
-  too, and the changes may never have landed. That includes main's commits on
-  a remote branch that was rebased onto main and force-pushed. `qualifiedBy` reads
-  `merged into origin/<default> (subject match)`, so check those candidates
-  before you apply.
+  doesn't count), and that branch must be merged into the default branch. If the
+  host deleted it after the merge, the fetch prunes it and the check fails. A
+  detached HEAD matches against the default branch's commits since the branches
+  split. This is weaker evidence than the other checks: an unrelated commit with
+  the same subject and author, such as a second `fix lint`, counts too, and the
+  changes may never have landed. That includes main's commits on a remote branch
+  that was rebased onto main and force-pushed. `qualifiedBy` reads `merged into
+  origin/<default> (subject match)`, so check those candidates before you apply.
 - **No remote**: in a repository without a remote, the patch, tree and subject
   checks run against the local default branch (`init.defaultBranch`, then
   `main` or `master`). A branch that `main` contains qualifies as

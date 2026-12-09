@@ -28,11 +28,11 @@ and stores nothing, but its paths are optional:
   orphans with unknown files and undecided orphans whose main repository is
   gone.
 
-`--older-than`, `--project` and `--base-dir` select the worktrees as for
-`plan`. Recent worktrees are never deleted, with or without `--force`. Without
-paths, `--force` means the same as passing every inactive path: a worktree
-whose git checks failed stays skipped, as [ADR 0006](0006-delete-local-changes.md)
-and [ADR 0007](0007-merged-work-and-orphans.md) require.
+`--older-than`, `--project` and `--base-dir` select the worktrees as for `plan`.
+Recent worktrees are never deleted, with or without `--force`. Without paths,
+`--force` means the same as passing every inactive path: a worktree whose git
+checks failed stays skipped, as [ADR 0006](0006-delete-local-changes.md) and
+[ADR 0007](0007-merged-work-and-orphans.md) require.
 
 All checks, including the fetch, still run under `--force`. They no longer
 block the deletion, but a forced deletion keeps the reasons it was skipped for

@@ -99,7 +99,7 @@ pub struct Thread {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Worktree {
-    pub path: PathBuf,
+    pub path: CanonicalPath,
     pub origin: Origin,
     pub project: String,
     /// The worktree's repository, canonicalized: its T3 project's root, or for
@@ -174,10 +174,10 @@ impl Plan {
             .map(|t| CanonicalPath::new(&t.worktree_path))
             .collect();
         let unused = unused_orphans(&threads, &used, folders);
-        let mut groups: BTreeMap<PathBuf, Vec<ThreadRow>> = BTreeMap::new();
+        let mut groups: BTreeMap<CanonicalPath, Vec<ThreadRow>> = BTreeMap::new();
         for thread in threads {
             groups
-                .entry(thread.worktree_path.clone())
+                .entry(CanonicalPath::new(&thread.worktree_path))
                 .or_default()
                 .push(thread);
         }
@@ -197,7 +197,7 @@ impl Plan {
         let mut worktrees: Vec<Worktree> = groups
             .into_iter()
             // Paths T3 or the user already removed stay in the database.
-            .filter(|(path, _)| path.is_dir())
+            .filter(|(path, _)| path.as_path().is_dir())
             .map(|(path, threads)| from_threads(path, threads))
             .chain(
                 unused
@@ -217,18 +217,15 @@ impl Plan {
             )
             .collect();
         // A project root or `--repo` path may be, or sit inside, a linked worktree.
-        worktrees.retain(|worktree| {
-            let path = CanonicalPath::new(&worktree.path);
-            !roots.iter().any(|root| root.starts_with(&path))
-        });
+        worktrees.retain(|worktree| !roots.iter().any(|root| root.starts_with(&worktree.path)));
         for worktree in &mut worktrees {
-            let path = CanonicalPath::new(&worktree.path);
-            worktree.kept = keep_reason(&listed, &path, worktree.origin);
+            worktree.kept = keep_reason(&listed, &worktree.path, worktree.origin);
             // Only folders in T3's worktrees directory count as orphans, so a
             // stale checkout elsewhere is never deleted with `remove_dir_all`.
-            worktree.orphaned &= t3_folders.contains(&path);
+            worktree.orphaned &= t3_folders.contains(&worktree.path);
             if worktree.orphaned {
-                worktree.repository = orphan_repository(&worktree.path, &worktree.repository);
+                worktree.repository =
+                    orphan_repository(worktree.path.as_path(), &worktree.repository);
             }
         }
         let repositories: BTreeSet<CanonicalPath> = worktrees
@@ -395,7 +392,7 @@ fn folder_name(path: &Path) -> String {
 /// A worktree no thread uses. Its activity comes from git's records; when
 /// they can't be read, it counts as active `now`.
 fn from_git(path: &CanonicalPath, listed: &ListedWorktree, now: Timestamp) -> Worktree {
-    let mut worktree = from_threads(path.as_path().to_path_buf(), Vec::new());
+    let mut worktree = from_threads(path.clone(), Vec::new());
     worktree.origin = Origin::Git;
     let project = &listed.projects[0];
     worktree.project = project.title.clone();
@@ -431,8 +428,7 @@ fn unused_orphans(
                 |t| (t.project_title.clone(), CanonicalPath::new(&t.project_root)),
             );
             let modified = fs::metadata(&folder.path).and_then(|meta| meta.modified());
-            let path = CanonicalPath::new(&folder.path).into_path_buf();
-            let mut worktree = from_threads(path, Vec::new());
+            let mut worktree = from_threads(CanonicalPath::new(&folder.path), Vec::new());
             worktree.project = project;
             worktree.repository = repository;
             worktree.last_activity_at = modified
@@ -458,7 +454,7 @@ fn orphan_repository(orphan: &Path, fallback: &CanonicalPath) -> CanonicalPath {
 }
 
 /// A recent worktree; `evaluate` decides the status of inactive ones.
-fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
+fn from_threads(path: CanonicalPath, threads: Vec<ThreadRow>) -> Worktree {
     let last_activity_at = threads
         .iter()
         .map(|thread| thread.activity_at)
@@ -468,7 +464,7 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
         .first()
         .map(|t| (t.project_title.clone(), CanonicalPath::new(&t.project_root)))
         .unwrap_or_default();
-    let orphaned = is_orphaned(&path);
+    let orphaned = is_orphaned(path.as_path());
     Worktree {
         origin: Origin::T3,
         project,
@@ -494,7 +490,7 @@ fn from_threads(path: PathBuf, threads: Vec<ThreadRow>) -> Worktree {
 }
 
 fn evaluate(worktree: &mut Worktree) {
-    worktree.size_bytes = dir_size(&worktree.path);
+    worktree.size_bytes = dir_size(worktree.path.as_path());
     if let Some(reason) = &worktree.kept {
         worktree.assessment = Assessment::Skipped {
             reason: reason.clone(),
@@ -503,7 +499,7 @@ fn evaluate(worktree: &mut Worktree) {
         return;
     }
     let inspection = rule::inspect(
-        &worktree.path,
+        worktree.path.as_path(),
         worktree.repository.as_path(),
         worktree.orphaned,
         worktree.origin == Origin::T3,

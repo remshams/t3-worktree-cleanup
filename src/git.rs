@@ -44,13 +44,31 @@ fn git_raw(
     Ok(output.stdout)
 }
 
+/// Config that changes what git prints, set for every command so the user's or
+/// the repository's config can't change what the checks read. Add a setting
+/// here, not as a flag on one command.
+const PINNED_CONFIG: [&str; 4] = [
+    // Subjects compare as UTF-8, so different subjects can't decode alike.
+    "i18n.logOutputEncoding=UTF-8",
+    // Hidden submodule changes would leave a commit with an empty patch that
+    // counts as merged.
+    "diff.ignoreSubmodules=none",
+    "diff.submodule=short",
+    "log.showSignature=false",
+];
+
+/// Runs git in `dir`. Every git command goes through here.
 fn output(
     dir: &Path,
     args: &[&str],
     env: &[(&str, &OsStr)],
     input: Option<Vec<u8>>,
 ) -> Result<Output> {
-    let mut child = Command::new("git")
+    let mut command = Command::new("git");
+    for setting in PINNED_CONFIG {
+        command.args(["-c", setting]);
+    }
+    let mut child = command
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -185,10 +203,6 @@ fn patch_ids(worktree: &Path, range: &str) -> Result<Vec<(String, String)>> {
             "--no-ext-diff",
             "--no-textconv",
             "--no-renames",
-            // Config can hide submodule changes, which would leave a commit
-            // with an empty patch that counts as merged.
-            "--ignore-submodules=none",
-            "--submodule=short",
             // `patch-id` hashes binary changes by their full blob IDs.
             "--full-index",
             range,
@@ -256,8 +270,7 @@ fn authored_subjects(
     worktree: &Path,
     selection: &[&str],
 ) -> Result<HashMap<String, (String, String)>> {
-    // UTF-8, so `i18n.logOutputEncoding` can't make different subjects decode alike.
-    let mut args = vec!["log", "--encoding=UTF-8", "--format=%H%x00%ae%x00%s"];
+    let mut args = vec!["log", "--format=%H%x00%ae%x00%s"];
     args.extend_from_slice(selection);
     let log = git(worktree, &args)?;
     Ok(log

@@ -20,10 +20,6 @@ impl CanonicalPath {
         &self.0
     }
 
-    pub fn into_path_buf(self) -> PathBuf {
-        self.0
-    }
-
     /// Whether this path is `base` or lies inside it.
     pub fn starts_with(&self, base: &CanonicalPath) -> bool {
         self.0.starts_with(&base.0)

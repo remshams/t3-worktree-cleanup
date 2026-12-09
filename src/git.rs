@@ -512,7 +512,7 @@ pub fn last_activity(worktree: &Path) -> Option<Timestamp> {
     let modified = modified
         .flatten()
         .filter_map(|time| Timestamp::try_from(time).ok());
-    let args = ["log", "-1", "--no-show-signature", "--format=%ct", "HEAD"];
+    let args = ["log", "-1", "--format=%ct", "HEAD"];
     let committed = git(worktree, &args)
         .ok()
         .and_then(|seconds| seconds.parse().ok())

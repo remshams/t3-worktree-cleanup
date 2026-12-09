@@ -122,6 +122,7 @@ impl Fixture {
             .unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout);
         let json = serde_json::from_str(&stdout).unwrap_or(Value::Null);
+        assert_documented(&json);
         (output.status.code().unwrap(), json)
     }
 
@@ -129,6 +130,27 @@ impl Fixture {
         let (code, plan) = self.run(&["plan"]);
         assert_eq!(code, 0);
         plan
+    }
+}
+
+/// Fails when the output has a field that the agent skill doesn't name as
+/// `` `field` `` or `` `field[]` ``, so new fields get documented where agents
+/// read them.
+fn assert_documented(value: &Value) {
+    const SKILL: &str = include_str!("../skills/t3-worktree-cleanup/SKILL.md");
+    match value {
+        Value::Object(fields) => {
+            for (field, value) in fields {
+                assert!(
+                    SKILL.contains(&format!("`{field}`"))
+                        || SKILL.contains(&format!("`{field}[]`")),
+                    "the output field `{field}` is missing from skills/t3-worktree-cleanup/SKILL.md"
+                );
+                assert_documented(value);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(assert_documented),
+        _ => {}
     }
 }
 

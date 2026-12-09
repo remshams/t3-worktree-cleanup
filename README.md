@@ -87,8 +87,9 @@ for `plan`. Recent worktrees are never deleted, not even with `--force`.
   split. This is weaker evidence than the other checks: an unrelated commit with
   the same subject and author, such as a second `fix lint`, counts too, and the
   changes may never have landed. That includes main's commits on a remote branch
-  that was rebased onto main and force-pushed. `qualifiedBy` reads `merged into
-  origin/<default> (subject match)`, so check those candidates before you apply.
+  that was rebased onto main and force-pushed. `qualifiedBy` reads
+  `merged into origin/<default> (subject match)`, so check those candidates
+  before you apply.
 - **No remote**: in a repository without a remote, the patch, tree and subject
   checks run against the local default branch (`init.defaultBranch`, then
   `main` or `master`). A branch that `main` contains qualifies as

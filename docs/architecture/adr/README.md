@@ -20,9 +20,9 @@ boundary belong in commits and code review.
   requires a new record.
 - If a whole decision changes, retain the old content and update only its Status
   to `Superseded by ADR NNNN`, linking the replacement.
-- If only part changes, use `Partially superseded by ADR NNNN; all other
-  decisions remain accepted.` The replacement must name the clauses it
-  supersedes and link the old record.
+- If only part changes, use
+  `Partially superseded by ADR NNNN; all other decisions remain accepted.` The
+  replacement must name the clauses it supersedes and link the old record.
 - Add each record to the index and keep its status current.
 
 ## Index

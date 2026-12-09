@@ -1,5 +1,9 @@
 //! End-to-end tests: a temporary T3 home with a minimal state database and real
 //! git repositories with worktrees.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the tests start git and the binary directly to build fixtures"
+)]
 
 use rusqlite::{Connection, params};
 use serde_json::Value;
@@ -1468,7 +1472,7 @@ fn submodule_changes_count_even_when_gitmodules_ignores_them() {
     commit(&root, ".gitmodules", gitmodules);
     git(&root, &["push", "--quiet", "origin", "main"]);
     let pointer = fixture.worktree("pointer");
-    // A submodule pointer to a commit that exists nowhere else.
+    // A submodule pointer change that no remote has.
     let sha = git(&root, &["rev-parse", "HEAD"]);
     let gitlink = format!("160000,{sha},sub");
     git(
@@ -1489,7 +1493,7 @@ fn submodule_changes_count_even_when_config_ignores_them() {
     let root = fixture.root();
     git(&root, &["config", "diff.ignoreSubmodules", "all"]);
     let pointer = fixture.worktree("pointer");
-    // A submodule pointer to a commit that exists nowhere else.
+    // A submodule pointer change that no remote has.
     let sha = git(&root, &["rev-parse", "HEAD"]);
     let gitlink = format!("160000,{sha},sub");
     git(

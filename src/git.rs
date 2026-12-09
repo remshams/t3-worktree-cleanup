@@ -62,6 +62,7 @@ fn output(
     env: &[(&str, &OsStr)],
     input: Option<Vec<u8>>,
 ) -> Result<Output> {
+    #[allow(clippy::disallowed_methods, reason = "the one place that starts git")]
     let mut command = Command::new("git");
     for setting in PINNED_CONFIG {
         command.args(["-c", setting]);

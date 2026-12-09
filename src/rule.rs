@@ -117,6 +117,8 @@ struct DefaultBranch {
     /// shadow the remote one.
     reference: String,
     name: String,
+    /// The branch's own name, without `origin/`.
+    branch: String,
     local: bool,
 }
 
@@ -126,12 +128,14 @@ impl DefaultBranch {
             return Ok(git::default_branch(path).map(|branch| DefaultBranch {
                 reference: format!("refs/remotes/origin/{branch}"),
                 name: format!("origin/{branch}"),
+                branch,
                 local: false,
             }));
         }
         Ok(git::local_default_branch(path).map(|branch| DefaultBranch {
             reference: format!("refs/heads/{branch}"),
-            name: branch,
+            name: branch.clone(),
+            branch,
             local: true,
         }))
     }
@@ -218,12 +222,19 @@ fn list_files(paths: &[String]) -> String {
     listed
 }
 
-/// Whether `branch` must survive deletion. The local default branch counts as
-/// the main checkout or the worktree resolves it, since a per-worktree
-/// `init.defaultBranch` can differ between them.
+/// Whether `branch` must survive deletion. The branch the merge checks merge
+/// into is always protected, whatever `DefaultBranch::find` picks. The local
+/// default branch counts as the main checkout or the worktree resolves it,
+/// since a per-worktree `init.defaultBranch` can differ between them.
 fn is_protected(repo: &Path, worktree: &Path, branch: &str) -> bool {
-    // `origin/HEAD` protects its branch even when `origin` no longer has it.
-    ["main", "master"].contains(&branch)
+    // A failed lookup keeps the branch.
+    let merge_target = match DefaultBranch::find(worktree) {
+        Ok(target) => target.is_some_and(|target| target.branch == branch),
+        Err(_) => true,
+    };
+    merge_target
+        || ["main", "master"].contains(&branch)
+        // `origin/HEAD` protects its branch even when `origin` no longer has it.
         || git::remote_head(repo).as_deref() == Some(branch)
         || [repo, worktree]
             .iter()

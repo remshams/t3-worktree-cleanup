@@ -21,7 +21,7 @@ pub enum OutcomeStatus {
 pub struct BranchOutcome {
     pub name: String,
     /// The repository the branch lived in, for `git -C <repository>`.
-    pub repository: PathBuf,
+    pub repository: CanonicalPath,
     /// Commit the branch pointed to. `git -C <repository> branch <name> <sha>`
     /// restores it until git garbage-collects the commits.
     pub sha: Option<String>,
@@ -56,10 +56,11 @@ pub fn apply(plan: &Plan, paths: &[PathBuf], force: bool) -> Vec<Outcome> {
     paths
         .iter()
         .map(|path| {
+            let target = CanonicalPath::new(path);
             match plan
                 .worktrees
                 .iter()
-                .find(|w| CanonicalPath::new(&w.path) == CanonicalPath::new(path))
+                .find(|w| CanonicalPath::new(&w.path) == target)
             {
                 None => outcome(
                     path,
@@ -118,7 +119,7 @@ fn apply_one(worktree: &Worktree, force: bool) -> Outcome {
             deleted: result.is_ok(),
             note: result.err(),
             name,
-            repository: repo.to_path_buf(),
+            repository: worktree.repository.clone(),
             sha,
         }
     });

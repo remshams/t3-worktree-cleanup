@@ -223,24 +223,19 @@ fn list_files(paths: &[String]) -> String {
 }
 
 /// Whether `branch` must survive deletion. It asks `DefaultBranch::find`, as
-/// the merge checks do, so a change to how they pick the branch they merge into
-/// can't leave that branch deletable. Today the other clauses also cover each
-/// branch `find` returns; they add the cases it skips. The local default
-/// branch counts as the main checkout or the worktree resolves it, since a
-/// per-worktree `init.defaultBranch` can differ between them.
+/// the merge checks do, so the branch they merge into stays protected. The
+/// local default branch counts as the main checkout or the worktree resolves
+/// it, since a per-worktree `init.defaultBranch` can differ between them.
 fn is_protected(repo: &Path, worktree: &Path, branch: &str) -> bool {
-    // A failed lookup keeps the branch.
-    let merge_target = match DefaultBranch::find(worktree) {
-        Ok(target) => target.is_some_and(|target| target.branch == branch),
-        Err(_) => true,
-    };
-    merge_target
-        || ["main", "master"].contains(&branch)
+    ["main", "master"].contains(&branch)
         // `origin/HEAD` protects its branch even when `origin` no longer has it.
         || git::remote_head(repo).as_deref() == Some(branch)
         || [repo, worktree]
             .iter()
             .any(|dir| git::local_default_branch(dir).as_deref() == Some(branch))
+        // A failed lookup keeps the branch.
+        || DefaultBranch::find(worktree)
+            .map_or(true, |target| target.is_some_and(|target| target.branch == branch))
 }
 
 #[cfg(test)]

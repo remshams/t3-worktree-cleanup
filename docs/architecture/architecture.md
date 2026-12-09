@@ -1,14 +1,14 @@
 # t3-worktree-cleanup architecture
 
-t3-worktree-cleanup is a small Rust CLI for developers' coding agents. It deletes
-T3 Code worktrees whose threads have been inactive for longer than a limit. It
-reads T3's state database read-only and runs git for every change
+t3-worktree-cleanup is a small Rust CLI for developers' coding agents. It
+deletes T3 Code worktrees whose threads have been inactive for longer than a
+limit. It reads T3's state database read-only and runs git for every change
 ([ADR 0004](adr/0004-read-t3-state-locally.md)), applies its own cleanup rule
 instead of T3's ([ADR 0005](adr/0005-own-cleanup-rule.md)), and also deletes
-inactive linked worktrees of the same repositories that no thread uses
-([ADR 0010](adr/0010-worktrees-found-through-git.md)). The model is described
-with a small subset of Domain-Driven Design
-([ADR 0011](adr/0011-architecture-standard-and-ddd-subset.md)).
+inactive linked worktrees of the same repositories that no thread uses ([ADR
+0010](adr/0010-worktrees-found-through-git.md)). The model is described with a
+small subset of Domain-Driven Design ([ADR
+0011](adr/0011-architecture-standard-and-ddd-subset.md)).
 
 ## Domain language
 
@@ -18,7 +18,8 @@ with a small subset of Domain-Driven Design
   for one folder are equal. A value object, `CanonicalPath`
   ([ADR 0012](adr/0012-canonical-paths.md)).
 - **Thread**: a T3 conversation that uses a worktree. Its last activity decides
-  whether the worktree is still in use ([ADR 0005](adr/0005-own-cleanup-rule.md)).
+  whether the worktree is still in use ([ADR
+  0005](adr/0005-own-cleanup-rule.md)).
 - **Project**: a T3 project. Its root is the main worktree of a repository whose
   linked worktrees the plan covers.
 - **Repository**: the git repository a worktree belongs to. The plan fetches it
@@ -43,15 +44,15 @@ with a small subset of Domain-Driven Design
   reason and whether `--force` may delete it anyway.
 - **Kept worktree**: a worktree that is locked or contains a worktree it must
   not delete. It is skipped and `--force` can't override that.
-- **Cleanup plan**: the `Plan` aggregate root with all assessed worktrees, built fresh by both
-  commands ([ADR 0009](adr/0009-apply-without-paths.md)).
+- **Cleanup plan**: the `Plan` aggregate root with all assessed worktrees, built
+  fresh by both commands ([ADR 0009](adr/0009-apply-without-paths.md)).
 
 The code has three bounded contexts. T3's state speaks of threads, projects and
 worktree paths. Git speaks of repositories, refs and linked worktrees. The
-cleanup model in between uses the terms above. `store` and `git` are the adapters
-that translate between them, so T3's table and column names stay in `store`.
-`store` names T3's workspace root `project_root`, and `plan` reads it as the
-worktree's repository.
+cleanup model in between uses the terms above. `store` and `git` are the
+adapters that translate between them, so T3's table and column names stay in
+`store`. `store` names T3's workspace root `project_root`, and `plan` reads it
+as the worktree's repository.
 
 ## Context
 
@@ -75,9 +76,9 @@ flowchart TD
     cleanup --x|tool could not run| stderr
 ```
 
-The agent follows the [agent skill](../../skills/t3-worktree-cleanup/SKILL.md): it
-runs `plan`, confirms paths or selection options with the developer, then runs
-`apply`. T3 Code itself isn't involved; the tool reads its files directly.
+The agent follows the [agent skill](../../skills/t3-worktree-cleanup/SKILL.md):
+it runs `plan`, confirms paths or selection options with the developer, then
+runs `apply`. T3 Code itself isn't involved; the tool reads its files directly.
 
 ## Modules and dependencies
 
@@ -131,20 +132,21 @@ flowchart TD
   repository paths in this form, so two names for one folder are the same
   worktree or repository. `store`, `git` and `rule` keep taking plain paths.
 
-`store`, `git` and `path` are leaves, and only `main` wires modules together. The domain
-services in `rule` call the `git` adapter directly instead of through an
-interface, which keeps the tool small. Nothing enforces these rules: all modules
-sit in one crate, where every `pub` item is visible to its siblings. Code review
-keeps them.
+`store`, `git` and `path` are leaves, and only `main` wires modules together.
+The domain services in `rule` call the `git` adapter directly instead of through
+an interface, which keeps the tool small. Nothing enforces these rules: all
+modules sit in one crate, where every `pub` item is visible to its siblings.
+Code review keeps them.
 
 ## Runtime flow
 
-Both commands build the same cleanup plan
-([ADR 0007](adr/0007-merged-work-and-orphans.md)). `plan` prints it; `apply`
-deletes the requested paths that still qualify in a freshly built plan, or every
-inactive worktree when no paths are given
-([ADR 0009](adr/0009-apply-without-paths.md)). Nothing is stored between the two
-commands, so the developer confirms paths or selection options, not a saved plan.
+Both commands build the same cleanup plan ([ADR
+0007](adr/0007-merged-work-and-orphans.md)). `plan` prints it; `apply` deletes
+the requested paths that still qualify in a freshly built plan, or every
+inactive worktree when no paths are given ([ADR
+0009](adr/0009-apply-without-paths.md)). Nothing is stored between the two
+commands, so the developer confirms paths or selection options, not a saved
+plan.
 
 ```mermaid
 ---
@@ -222,18 +224,18 @@ In detail:
 4. `plan` runs `git fetch --all --prune` once per repository with inactive
    worktrees that are neither orphaned nor kept, in parallel. A failed fetch
    lands in `fetchFailures` and the checks use local refs.
-5. `plan` asks `rule` to inspect each inactive worktree that isn't kept.
-   Orphans follow step 6. Any other worktree is a `candidate` when its
-   commits are on a remote branch, or merged into `origin/<default>` by patch
-   (`git patch-id --verbatim`, like `git cherry` but whitespace-sensitive), by
-   tree (`git merge-tree` with a scratch object directory) or by subject match.
-   The subject match accepts the commits the patch check left unmatched when a
-   merged commit has the same subject and author email. For a named branch, that
-   commit must be on the first-parent history of `origin/<branch>`, which must be
-   merged into the default branch. For a detached HEAD, it must be on the default
+5. `plan` asks `rule` to inspect each inactive worktree that isn't kept. Orphans
+   follow step 6. Any other worktree is a `candidate` when its commits are on a
+   remote branch, or merged into `origin/<default>` by patch (`git patch-id
+   --verbatim`, like `git cherry` but whitespace-sensitive), by tree (`git
+   merge-tree` with a scratch object directory) or by subject match. The subject
+   match accepts the commits the patch check left unmatched when a merged commit
+   has the same subject and author email. For a named branch, that commit must
+   be on the first-parent history of `origin/<branch>`, which must be merged
+   into the default branch. For a detached HEAD, it must be on the default
    branch since the merge base. In a repository without a remote, the local
-   default branch takes the place of `origin/<default>`
-   ([ADR 0008](adr/0008-local-upstream-and-subject-match.md)). Otherwise it is
+   default branch takes the place of `origin/<default>` ([ADR
+   0008](adr/0008-local-upstream-and-subject-match.md)). Otherwise it is
    `skipped`, or `skipped` and not forceable when a check fails. `qualifiedBy`
    names the check that passed. Uncommitted, untracked and ignored files don't
    block deletion of a `t3` worktree. A `git` worktree with uncommitted or
@@ -243,19 +245,19 @@ In detail:
    branch.
 6. An orphaned worktree is a `candidate` when its repository, found through the
    `.git` file or the project root, has the content of every file git wouldn't
-   ignore. It is `skipped` with the unknown files listed otherwise, and `skipped`
-   as undecided when the repository is gone.
+   ignore. It is `skipped` with the unknown files listed otherwise, and
+   `skipped` as undecided when the repository is gone.
 7. `apply` finds each requested path in the plan, or takes every worktree in the
-   plan that isn't recent when no paths are given. It skips recent worktrees, and
-   skipped ones unless `--force` is set. `--force` never overrides a skip that
-   isn't forceable. A forced deletion keeps the reasons it was skipped for. It
-   runs `git worktree remove --force` in the worktree's repository, which also
-   deletes uncommitted, untracked and ignored files, then `git branch -D`, and
-   reports the branch's commit SHA and repository. For an orphan it deletes the
-   folder and, if the repository still exists, runs `git worktree prune` there,
-   adding a failed prune to the reasons. Results for worktrees that aren't
-   orphaned carry the repository's `fetchError` if its fetch failed. Orphans
-   never do, because they aren't fetched.
+   plan that isn't recent when no paths are given. It skips recent worktrees,
+   and skipped ones unless `--force` is set. `--force` never overrides a skip
+   that isn't forceable. A forced deletion keeps the reasons it was skipped for.
+   It runs `git worktree remove --force` in the worktree's repository, which
+   also deletes uncommitted, untracked and ignored files, then `git branch -D`,
+   and reports the branch's commit SHA and repository. For an orphan it deletes
+   the folder and, if the repository still exists, runs `git worktree prune`
+   there, adding a failed prune to the reasons. Results for worktrees that
+   aren't orphaned carry the repository's `fetchError` if its fetch failed.
+   Orphans never do, because they aren't fetched.
 
 ## Output and exit codes
 

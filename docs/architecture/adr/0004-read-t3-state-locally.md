@@ -16,10 +16,10 @@ The tool needs every thread's worktree path and last activity, across all
 projects, on several machines. T3 Code offers three sources:
 
 - The state database `<T3 home>/userdata/statev2.sqlite`, in WAL mode.
-- The server's HTTP and WebSocket API, which needs a bearer token per machine and
-  doesn't return archived threads over HTTP.
-- The T3 MCP tools, which don't return worktree paths or activity times and use a
-  different authentication model.
+- The server's HTTP and WebSocket API, which needs a bearer token per machine
+  and doesn't return archived threads over HTTP.
+- The T3 MCP tools, which don't return worktree paths or activity times and use
+  a different authentication model.
 
 ## Decision
 

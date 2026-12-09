@@ -13,10 +13,10 @@ confirm and apply flow agents must follow.
 
 ## Architecture documentation
 
-Start with [the architecture document](docs/architecture/architecture.md). Use the
-`architecture-docs` skill to change it, and update it in the same change when
-modules, dependencies, processes or external systems change. The
-[ADR index](docs/architecture/adr/README.md) records decisions.
+Start with [the architecture document](docs/architecture/architecture.md). Use
+the `architecture-docs` skill to change it, and update it in the same change
+when modules, dependencies, processes or external systems change. The [ADR
+index](docs/architecture/adr/README.md) records decisions.
 
 ## Domain language
 
@@ -71,19 +71,19 @@ again needs a check in the same change.
 
 ## GitHub issues
 
-Follow the [GitHub issue guide](docs/github-issues.md) when creating or updating an
-issue. Apply the `unslop` skill to the title and body before publishing.
+Follow the [GitHub issue guide](docs/github-issues.md) when creating or updating
+an issue. Apply the `unslop` skill to the title and body before publishing.
 
 ## Pull request descriptions
 
 Follow the [pull request description guide](docs/pull-request-descriptions.md)
 when creating or updating a PR description. Apply the `unslop` skill before
-publishing it. When you open a PR, decide whether it needs the `human review required`
-label, as the guide describes, and set it.
+publishing it. When you open a PR, decide whether it needs the `human review
+required` label, as the guide describes, and set it.
 
-Merge a PR with the label only after the maintainer approves it, through a GitHub review
-or a message. Merge a PR without the label once CI passes and its CodeRabbit review is
-handled. Leave the label on after approval.
+Merge a PR with the label only after the maintainer approves it, through a
+GitHub review or a message. Merge a PR without the label once CI passes and its
+CodeRabbit review is handled. Leave the label on after approval.
 
 ## CodeRabbit
 
@@ -96,13 +96,15 @@ handled. Leave the label on after approval.
 
 ## Commits
 
-- Use Conventional Commits: `<type>(<scope>): <description>`, e.g. `feat(Plan): ...`.
-  Valid types: `feat`, `fix`, `refactor`, `chore`, `build`, `docs`, `perf`, `test`,
-  `style`, `ci`, `revert`.
+- Use Conventional Commits: `<type>(<scope>): <description>`, e.g. `feat(Plan):
+  ...`. Valid types: `feat`, `fix`, `refactor`, `chore`, `build`, `docs`,
+  `perf`, `test`, `style`, `ci`, `revert`.
 - Include the affected component or module name as the scope, in PascalCase.
 - For e2e changes, prefix the component/module scope with `e2e-`, e.g.
   `test(e2e-Apply): ...`.
-- Unless instructed otherwise, commit changes in meaningful implementation chunks.
-- Never mix files from different components or modules in one commit. Each commit
-  must have a single component/module scope. Split changes across modules into
-  separate commits. Repository moves and codebase formatting may each use one commit.
+- Unless instructed otherwise, commit changes in meaningful implementation
+  chunks.
+- Never mix files from different components or modules in one commit. Each
+  commit must have a single component/module scope. Split changes across modules
+  into separate commits. Repository moves and codebase formatting may each use
+  one commit.

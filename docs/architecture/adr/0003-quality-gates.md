@@ -28,13 +28,13 @@ cargo-mutants checks code changed since `MUTATION_BASE`, defaulting to
 `origin/main`, through `make mutants`. Any surviving mutant fails the gate.
 `make mutants-all` reports every surviving mutant.
 
-GitHub Actions runs every `make check` gate on pull requests and pushes to `main`,
-the changed-code mutation gate on pull requests, and a full mutation run on
-manual dispatch.
+GitHub Actions runs every `make check` gate on pull requests and pushes to
+`main`, the changed-code mutation gate on pull requests, and a full mutation run
+on manual dispatch.
 
 ## Consequences
 
-Changed code must be tested well enough to kill its mutants, which adds test work
-for small changes. A mutant that cannot be killed meaningfully needs an
+Changed code must be tested well enough to kill its mutants, which adds test
+work for small changes. A mutant that cannot be killed meaningfully needs an
 explanation in review. The thresholds are floors: raise them as the code allows,
 and do not lower them to pass a change.

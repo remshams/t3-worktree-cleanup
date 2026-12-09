@@ -1,17 +1,17 @@
 # Architecture decision records
 
-This directory holds t3-worktree-cleanup's architecture decisions. Each record is
-one Markdown file named `NNNN-kebab-title.md`, numbered in decision order. Use the
-[template](template.md), with five sections: Status, Date, Context, Decision and
-Consequences. No front matter is needed.
+This directory holds t3-worktree-cleanup's architecture decisions. Each record
+is one Markdown file named `NNNN-kebab-title.md`, numbered in decision order.
+Use the [template](template.md), with five sections: Status, Date, Context,
+Decision and Consequences. No front matter is needed.
 
 ## When to write a record
 
 Record decisions that change module responsibilities or dependencies, the CLI
-contract, the cleanup rule, how T3 data is read, or the quality gates contributors
-must follow. Explain the constraint, choice and tradeoff. Test names, routine
-dependency bumps and implementation details within an existing boundary belong in
-commits and code review.
+contract, the cleanup rule, how T3 data is read, or the quality gates
+contributors must follow. Explain the constraint, choice and tradeoff. Test
+names, routine dependency bumps and implementation details within an existing
+boundary belong in commits and code review.
 
 ## Rules
 
@@ -20,9 +20,9 @@ commits and code review.
   requires a new record.
 - If a whole decision changes, retain the old content and update only its Status
   to `Superseded by ADR NNNN`, linking the replacement.
-- If only part changes, use `Partially superseded by ADR NNNN; all other decisions
-  remain accepted.` The replacement must name the clauses it supersedes and link
-  the old record.
+- If only part changes, use `Partially superseded by ADR NNNN; all other
+  decisions remain accepted.` The replacement must name the clauses it
+  supersedes and link the old record.
 - Add each record to the index and keep its status current.
 
 ## Index

@@ -28,8 +28,8 @@ database with a read-only connection, in one query. Install the tool on each
 machine with a T3 server and reach other machines over SSH. The T3 home defaults
 to `$T3CODE_HOME`, then `~/.t3`, and can be set with `--base-dir`.
 
-Never write to T3's database. Change the filesystem only through `git worktree
-remove` and `git branch -D`, run from the project's root.
+Never write to T3's database. Change the filesystem only through
+`git worktree remove` and `git branch -D`, run from the project's root.
 
 ## Consequences
 

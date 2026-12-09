@@ -79,8 +79,8 @@ an issue. Apply the `unslop` skill to the title and body before publishing.
 
 Follow the [pull request description guide](docs/pull-request-descriptions.md)
 when creating or updating a PR description. Apply the `unslop` skill before
-publishing it. When you open a PR, decide whether it needs the `human review
-required` label, as the guide describes, and set it.
+publishing it. When you open a PR, decide whether it needs the
+`human review required` label, as the guide describes, and set it.
 
 Merge a PR with the label only after the maintainer approves it, through a
 GitHub review or a message. Merge a PR without the label once CI passes and its
@@ -97,9 +97,9 @@ CodeRabbit review is handled. Leave the label on after approval.
 
 ## Commits
 
-- Use Conventional Commits: `<type>(<scope>): <description>`, e.g. `feat(Plan):
-  ...`. Valid types: `feat`, `fix`, `refactor`, `chore`, `build`, `docs`,
-  `perf`, `test`, `style`, `ci`, `revert`.
+- Use Conventional Commits: `<type>(<scope>): <description>`, e.g.
+  `feat(Plan): ...`. Valid types: `feat`, `fix`, `refactor`, `chore`, `build`,
+  `docs`, `perf`, `test`, `style`, `ci`, `revert`.
 - Include the affected component or module name as the scope, in PascalCase.
 - For e2e changes, prefix the component/module scope with `e2e-`, e.g.
   `test(e2e-Apply): ...`.

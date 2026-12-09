@@ -32,10 +32,10 @@ first check runs."
 
 A repository without a remote runs the patch and tree checks against its local
 default branch: the branch `init.defaultBranch` names, else `main` or `master`,
-whichever exists. `qualifiedBy` reads `merged into main (local, no remote;
-patch check)`. The local default branch is protected from deletion like `main`
-and `master`. A repository that has a remote but no `origin/<default>` still
-runs only the first check.
+whichever exists. `qualifiedBy` reads
+`merged into main (local, no remote; patch check)`. The local default branch is
+protected from deletion like `main` and `master`. A repository that has a remote
+but no `origin/<default>` still runs only the first check.
 
 A fourth check, the subject match, runs when the patch and tree checks fail.
 Every commit the patch check left unmatched, merge commits included, needs a
@@ -53,8 +53,8 @@ branch can't pass the subject match. A detached HEAD has no remote branch, so
 its match comes from the commits the default branch has since the merge base.
 The tool reads each side with one `git log` per worktree, not a `git log --grep`
 per commit. The set depends on each worktree's merge base, so it isn't shared
-across a repository. `qualifiedBy` reads `merged into origin/<default> (subject
-match)`. The check is always on.
+across a repository. `qualifiedBy` reads
+`merged into origin/<default> (subject match)`. The check is always on.
 
 ## Consequences
 

@@ -18,8 +18,8 @@ t3-worktree-cleanup plan [--older-than 4d] [--project <title|id|root>]... [--rep
 ```
 
 Add `--base-dir <dir>` when T3 doesn't use `$T3CODE_HOME` or `~/.t3`. For
-another machine, run the same command there, for example `ssh <host>
-t3-worktree-cleanup plan`.
+another machine, run the same command there, for example
+`ssh <host> t3-worktree-cleanup plan`.
 
 The output is JSON:
 
@@ -37,13 +37,14 @@ The output is JSON:
   `lastActivityAt`, `sizeBytes`, `branch`, `deleteBranch` and `threads[]` with
   `id`, `title`, `settledAt` and `lastActivityAt`.
 
-`qualifiedBy` says why a candidate loses no commits: `all commits are on a
-remote branch`, `merged into origin/<default> (patch check)` for rebase merges,
-`(tree check)` for squash merges, `(subject match)` when a merged commit has
-the same subject and author email as each remaining commit, or,
-for an orphan, that every file exists in the main repository. In a repository
-without a remote, the checks run against the local default branch and read, for
-example, `merged into main (local, no remote; patch check)`.
+`qualifiedBy` says why a candidate loses no commits:
+`all commits are on a remote branch`,
+`merged into origin/<default> (patch check)` for rebase merges, `(tree check)`
+for squash merges, `(subject match)` when a merged commit has the same subject
+and author email as each remaining commit, or, for an orphan, that every file
+exists in the main repository. In a repository without a remote, the checks run
+against the local default branch and read, for example,
+`merged into main (local, no remote; patch check)`.
 
 The subject match is weaker evidence than the other checks. An unrelated
 commit with the same subject and author also matches, so the changes may never

@@ -27,7 +27,7 @@ The output is JSON:
   candidates use. Recent worktrees are only counted.
 - `fetchFailures[]`: repositories whose `git fetch --prune` failed, with
   `repository` and `error`. Their checks used the local refs, which may be stale.
-- `worktrees[]`: `path`, `origin` (`t3` or `git`), `project`, `repository`
+- `worktrees[]`: `path` (with symlinks resolved), `origin` (`t3` or `git`), `project`, `repository`
   (the path git runs in for the worktree's repository: the T3 project root,
   which can sit inside a checkout, the main worktree or a bare repository;
   empty for an orphan whose repository is unknown), `status` (`candidate` or `skipped`),

@@ -181,7 +181,7 @@ impl Plan {
                 .or_default()
                 .push(thread);
         }
-        let selected = |title: &str, id: &str, root: &CanonicalPath| {
+        let selected = |title: &str, id: &str, root: &Path| {
             selection.projects.is_empty()
                 || selection
                     .projects
@@ -190,13 +190,9 @@ impl Plan {
         };
         // Filter whole worktrees, so threads of other projects still count as activity.
         groups.retain(|_, threads| {
-            threads.iter().any(|t| {
-                selected(
-                    &t.project_title,
-                    &t.project_id,
-                    &CanonicalPath::new(&t.project_root),
-                )
-            })
+            threads
+                .iter()
+                .any(|t| selected(&t.project_title, &t.project_id, &t.project_root))
         });
         let mut worktrees: Vec<Worktree> = groups
             .into_iter()
@@ -206,7 +202,7 @@ impl Plan {
             .chain(
                 unused
                     .into_iter()
-                    .filter(|w| selected(&w.project, "", &w.repository)),
+                    .filter(|w| selected(&w.project, "", w.repository.as_path())),
             )
             .chain(
                 listed
@@ -215,7 +211,7 @@ impl Plan {
                     .filter(|(_, w)| {
                         w.projects
                             .iter()
-                            .any(|p| selected(&p.title, &p.id, &p.root))
+                            .any(|p| selected(&p.title, &p.id, p.root.as_path()))
                     })
                     .map(|(path, w)| from_git(path, w, now)),
             )
@@ -290,8 +286,10 @@ impl Plan {
     }
 }
 
-fn matches(project: &str, title: &str, id: &str, root: &CanonicalPath) -> bool {
-    project == title || project == id || CanonicalPath::new(Path::new(project)) == *root
+fn matches(project: &str, title: &str, id: &str, root: &Path) -> bool {
+    project == title
+        || project == id
+        || CanonicalPath::new(Path::new(project)) == CanonicalPath::new(root)
 }
 
 /// Fetches every repository in parallel and returns the failures.
@@ -433,7 +431,7 @@ fn unused_orphans(
                 |t| (t.project_title.clone(), CanonicalPath::new(&t.project_root)),
             );
             let modified = fs::metadata(&folder.path).and_then(|meta| meta.modified());
-            let path = CanonicalPath::new(&folder.path).as_path().to_path_buf();
+            let path = CanonicalPath::new(&folder.path).into_path_buf();
             let mut worktree = from_threads(path, Vec::new());
             worktree.project = project;
             worktree.repository = repository;

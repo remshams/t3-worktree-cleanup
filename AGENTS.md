@@ -43,10 +43,11 @@ code.
 Keep the project small and simple. Handle realistic failure modes only; avoid
 speculative edge-case and race-condition hardening.
 
-Run `make check` before committing. It covers formatting, Clippy, tests,
-cargo-deny, line coverage and the CRAP gate. Mutation testing is optional
-locally: `make mutants` checks code changed since `origin/main`, configurable
-through `MUTATION_BASE`; `make mutants-all` reports every surviving mutant.
+Run `make check` before committing. It covers formatting, Clippy, duplicate dev
+dependencies, Markdown width, tests, cargo-deny, line coverage and the CRAP
+gate. Mutation testing is optional locally: `make mutants` checks code changed
+since `origin/main`, configurable through `MUTATION_BASE`; `make mutants-all`
+reports every surviving mutant.
 
 Tests must never touch the real `~/.t3`. Use the temporary T3 home and git
 repositories in `tests/cli.rs`.

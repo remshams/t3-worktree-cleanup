@@ -289,10 +289,11 @@ line coverage of at least 80 percent through cargo-llvm-cov and a CRAP limit of
 (default `origin/main`) and fails on any surviving mutant.
 
 GitHub Actions runs lint, tests, cargo-deny and coverage with CRAP on every pull
-request and push to `main`, and every Monday so new advisories show up. Pull requests also run the changed-code mutation
-gate. A full mutation run is available through `workflow_dispatch`
-([ADR 0003](adr/0003-quality-gates.md)). Keep changes proportionate to the
-tool's users and realistic failures ([ADR 0002](adr/0002-keep-the-tool-small.md)).
+request and push to `main`, and every Monday so new advisories show up. Pull
+requests also run the changed-code mutation gate. A full mutation run is
+available through `workflow_dispatch` ([ADR 0003](adr/0003-quality-gates.md)).
+Keep changes proportionate to the tool's users and realistic failures
+([ADR 0002](adr/0002-keep-the-tool-small.md)).
 
 ## Decisions
 

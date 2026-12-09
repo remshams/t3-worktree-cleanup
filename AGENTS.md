@@ -63,7 +63,7 @@ again needs a check in the same change.
 | Every JSON field the CLI prints is documented in `skills/t3-worktree-cleanup/SKILL.md` | `assert_documented` in `tests/cli.rs`, run on the output of every e2e test that uses `Fixture::run` |
 | Agent instructions live in `AGENTS.md` only | `CLAUDE.md` is a symlink to `AGENTS.md` |
 | Worktree and repository paths in the plan are compared as `CanonicalPath` from `src/path.rs` | `Worktree.path`, the `repository` fields and the plan's path sets and maps hold `CanonicalPath`, so comparing one with a `Path` doesn't compile |
-| The branch the merge checks merge into is never deleted with a worktree | `rule::is_protected` asks `DefaultBranch::find`, the function the merge checks use, and keeps the branch when it fails. No test fails without that call today, because older clauses cover each current case; the default-branch e2e tests cover those |
+| The branch the merge checks merge into is never deleted with a worktree | Review only: `rule::is_protected` asks `DefaultBranch::find`, the function the merge checks use, and keeps the branch when it fails. No test fails without that call today, because older clauses cover each current case, and the default-branch e2e tests cover those clauses |
 | A crate in `[dependencies]` has no `[dev-dependencies]` entry | `make deps` |
 | Formatting, lints, dependencies, tests, advisories, coverage and CRAP pass | `make check`; CI runs the same make targets, and every Monday runs all but mutants so new advisories show up |
 | Tests never touch the real `~/.t3` | Review only |

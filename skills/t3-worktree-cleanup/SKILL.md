@@ -125,7 +125,8 @@ preview had `fetchFailures`, the checks for those repositories may run on stale
 refs again; point this out and let the user choose explicit paths instead.
 
 `apply` fetches again, re-checks each worktree and prints one result per
-worktree with `status` (`deleted`, `skipped` or `failed`), `reasons`, `branch`
+worktree with `path` (with symlinks resolved, or as given when no worktree
+matches it), `status` (`deleted`, `skipped` or `failed`), `reasons`, `branch`
 (`name`, `repository`, `sha`, `deleted`, `note`) and, when the repository's
 fetch failed, `fetchError`. Orphans have no `branch`. A forced deletion keeps the `reasons`
 it was skipped for, which say what was lost. A deleted orphan's `reasons` also

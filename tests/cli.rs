@@ -227,6 +227,19 @@ fn shared_worktree_uses_the_latest_activity_of_all_threads() {
 }
 
 #[test]
+fn threads_that_spell_one_worktree_differently_share_it() {
+    let fixture = Fixture::new();
+    let shared = fixture.worktree("shared");
+    fixture.thread("old", &shared, OLD);
+    fixture.thread("new", &shared.join("..").join("shared"), &now());
+
+    let plan = fixture.plan();
+
+    assert_eq!(statuses(&plan["worktrees"]), []);
+    assert_eq!(plan["recent"], 1);
+}
+
+#[test]
 fn runs_and_user_messages_count_as_activity() {
     let fixture = Fixture::new();
     let by_run = fixture.worktree("by-run");

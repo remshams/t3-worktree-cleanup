@@ -1,6 +1,7 @@
 mod apply;
 mod cli;
 mod git;
+mod path;
 mod plan;
 mod rule;
 mod store;

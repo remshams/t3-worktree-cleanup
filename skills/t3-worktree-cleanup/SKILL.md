@@ -22,6 +22,7 @@ machine, run the same command there, for example `ssh <host> t3-worktree-cleanup
 
 The output is JSON:
 
+- `cutoff`: worktrees last active before this time are inactive.
 - `candidates`, `candidateBytes`, `skipped`, `recent`: counts and the disk space
   candidates use. Recent worktrees are only counted.
 - `fetchFailures[]`: repositories whose `git fetch --prune` failed, with

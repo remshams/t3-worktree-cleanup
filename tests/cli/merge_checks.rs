@@ -133,12 +133,23 @@ fn unrelated_history_is_skipped_but_forceable() {
     commit(&unrelated, "a.txt", "a\n");
     fixture.thread("t1", &unrelated, OLD);
 
-    let entry = &fixture.plan()["worktrees"][0];
+    let sha = git(&unrelated, &["rev-parse", "HEAD"]);
+    let reasons = serde_json::json!(["1 commit not on any remote and not merged into origin/main"]);
 
-    assert_eq!(
-        entry["reasons"],
-        serde_json::json!(["1 commit not on any remote and not merged into origin/main"])
-    );
+    let (code, outcomes) = fixture.run(&["apply", unrelated.to_str().unwrap()]);
+    assert_eq!(code, 0);
+    assert_eq!(outcomes[0]["status"], "skipped");
+    assert_eq!(outcomes[0]["reasons"], reasons);
+    assert!(unrelated.exists());
+
+    let (code, outcomes) = fixture.run(&["apply", "--force", unrelated.to_str().unwrap()]);
+    assert_eq!(code, 0);
+    assert_eq!(outcomes[0]["status"], "deleted");
+    assert_eq!(outcomes[0]["reasons"], reasons);
+    assert_eq!(outcomes[0]["branch"]["name"], "fresh");
+    assert_eq!(outcomes[0]["branch"]["sha"], sha.as_str());
+    assert_eq!(outcomes[0]["branch"]["deleted"], true);
+    assert!(!unrelated.exists());
 }
 
 #[test]

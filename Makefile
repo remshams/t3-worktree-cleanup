@@ -17,9 +17,11 @@ deps:
 	@dups=$$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[0].dependencies | group_by(.name)[] | select((map(.kind) | index("dev")) and (map(.kind) | index(null))) | .[0].name'); \
 	if [ -n "$$dups" ]; then echo "Cargo.toml: remove from [dev-dependencies], [dependencies] already has:" $$dups; exit 1; fi
 
-## Prose in the hand-wrapped Markdown files stays within 80 columns. The issue
-## and PR guides keep one line per paragraph and stay out.
+## Prose in the hand-wrapped Markdown files stays within 80 columns, and
+## AGENTS.md has at most 499 words.
 docs:
+	@words=$$(wc -w < AGENTS.md); \
+	if [ $$words -ge 500 ]; then echo "AGENTS.md:" $$words "words, the limit is 499. Every agent session loads it. Put the rule into a check whose message names the fix, or remove lines that agents don't need."; exit 1; fi
 	LC_ALL=C awk -f scripts/doc-width.awk README.md AGENTS.md skills/*/SKILL.md docs/architecture/*.md docs/architecture/adr/*.md
 
 ## Rust files stay within 800 lines without their inline test module, test files

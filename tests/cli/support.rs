@@ -30,6 +30,14 @@ pub fn commit(dir: &Path, file: &str, content: &str) {
     git(dir, &["commit", "--quiet", "-m", file]);
 }
 
+/// The CLI with `home` as its home folder, so that a test never reaches the real
+/// `~/.t3`. Start the binary only through this function.
+pub fn cli(home: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_t3-worktree-cleanup"));
+    command.env("HOME", home).env_remove("T3CODE_HOME");
+    command
+}
+
 pub struct Fixture {
     pub dir: TempDir,
     pub db: Connection,
@@ -113,7 +121,7 @@ impl Fixture {
     }
 
     pub fn run(&self, args: &[&str]) -> (i32, Value) {
-        let output = Command::new(env!("CARGO_BIN_EXE_t3-worktree-cleanup"))
+        let output = cli(self.dir.path())
             .args(args)
             .arg("--base-dir")
             .arg(self.dir.path().join("t3"))

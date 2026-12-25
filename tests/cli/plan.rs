@@ -1,6 +1,6 @@
 //! What `plan` lists: activity, filters, fetches, sizes and the T3 home.
 
-use crate::support::{Fixture, OLD, commit, git, now, statuses, timestamp};
+use crate::support::{Fixture, OLD, cli, commit, git, now, statuses, timestamp};
 use rusqlite::params;
 use serde_json::Value;
 use std::path::Path;
@@ -157,7 +157,7 @@ fn older_than_sets_the_cutoff() {
 #[test]
 fn missing_database_is_an_error() {
     let dir = TempDir::new().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_t3-worktree-cleanup"))
+    let output = cli(dir.path())
         .args(["plan", "--base-dir"])
         .arg(dir.path())
         .output()
@@ -197,14 +197,10 @@ fn base_dir_defaults_to_t3code_home_then_home() {
         let output = command.arg("plan").output().unwrap();
         serde_json::from_slice(&output.stdout).unwrap()
     };
-    let binary = env!("CARGO_BIN_EXE_t3-worktree-cleanup");
 
-    let from_t3_home = plan(Command::new(binary).env("T3CODE_HOME", &t3_home));
-    let from_home = plan(
-        Command::new(binary)
-            .env_remove("T3CODE_HOME")
-            .env("HOME", home.path()),
-    );
+    // The fixture's folder has no `.t3`, so only `T3CODE_HOME` leads to the database.
+    let from_t3_home = plan(cli(fixture.dir.path()).env("T3CODE_HOME", &t3_home));
+    let from_home = plan(&mut cli(home.path()));
 
     assert_eq!(from_t3_home["candidates"], 1);
     assert_eq!(from_home["candidates"], 1);

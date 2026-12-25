@@ -1,6 +1,6 @@
 //! Worktrees found through git instead of a thread, and `--repo`.
 
-use crate::support::{Fixture, OLD, commit, git, manual_worktree, statuses};
+use crate::support::{Fixture, OLD, cli, commit, git, manual_worktree, statuses};
 use rusqlite::params;
 use std::path::Path;
 use std::process::Command;
@@ -275,7 +275,7 @@ fn repo_that_is_not_a_repository_is_an_error() {
     let nowhere = fixture.dir.path().join("nowhere");
     std::fs::create_dir(&nowhere).unwrap();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_t3-worktree-cleanup"))
+    let output = cli(fixture.dir.path())
         .args(["plan", "--repo", nowhere.to_str().unwrap(), "--base-dir"])
         .arg(fixture.dir.path().join("t3"))
         .output()

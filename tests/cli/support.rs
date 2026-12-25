@@ -46,7 +46,9 @@ pub struct Fixture {
 impl Fixture {
     /// A project `demo` cloned from a local origin, and an empty T3 database.
     pub fn new() -> Fixture {
-        let dir = TempDir::new().unwrap();
+        // The CLI prints canonical paths, and the temp folder can be behind a symlink.
+        let temp = std::env::temp_dir().canonicalize().unwrap();
+        let dir = TempDir::new_in(temp).unwrap();
         let origin = dir.path().join("origin.git");
         git(
             dir.path(),

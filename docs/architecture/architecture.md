@@ -277,11 +277,12 @@ worktree.
 
 ## Tests and quality gates
 
-Unit tests sit next to the code. `tests/cli.rs` runs the binary against a
-temporary T3 home with a minimal state database and real git repositories cloned
-from a local bare origin. Tests never touch the real `~/.t3`. Because the domain
-services call git directly, the cleanup rule is tested end to end against real
-repositories.
+Unit tests sit next to the code. The end-to-end tests in `tests/cli/`, one
+module per feature, run the binary against a temporary T3 home with a minimal
+state database and real git repositories cloned from a local bare origin.
+`tests/cli/support.rs` builds that home and the repositories. Tests never touch
+the real `~/.t3`. Because the domain services call git directly, the cleanup
+rule is tested end to end against real repositories.
 
 `make check` runs rustfmt, Clippy with warnings as errors, a check that no
 crate is both a dependency and a dev-dependency, a check that hand-wrapped

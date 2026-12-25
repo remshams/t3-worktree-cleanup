@@ -36,24 +36,23 @@ fn check_all(files: &[(&str, &str)]) -> (i32, String) {
 
 #[test]
 fn a_file_may_reach_its_limit_but_not_pass_it() {
-    for (path, limit) in [
-        ("src/plan.rs", 800),
-        ("src/contests.rs", 800),
-        ("src/tests.rs", 1500),
-        ("src/plan_tests.rs", 1500),
-        ("src/test_support.rs", 1500),
-        ("src/test_support/git.rs", 1500),
-        ("tests/cli/support.rs", 1500),
+    let production = (800, "Split it by feature or responsibility.");
+    let test = (1500, "If it covers several features, split it by feature.");
+    for (path, (limit, fix)) in [
+        ("src/plan.rs", production),
+        ("src/contests.rs", production),
+        ("src/tests.rs", test),
+        ("src/plan_tests.rs", test),
+        ("src/test_support.rs", test),
+        ("src/test_support/git.rs", test),
+        ("tests/cli/support.rs", test),
     ] {
         assert_eq!(check(path, &"x\n".repeat(limit)), (0, String::new()));
 
         let (code, message) = check(path, &"x\n".repeat(limit + 1));
 
         assert_eq!(code, 1);
-        let expected = format!(
-            "{path} has {} lines, {limit} are allowed. Split it by feature",
-            limit + 1
-        );
+        let expected = format!("{path} has {} lines, {limit} are allowed. {fix}", limit + 1);
         assert!(message.starts_with(&expected), "{message}");
     }
 }

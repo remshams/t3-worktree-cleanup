@@ -280,14 +280,16 @@ worktree.
 Unit tests sit next to the code. The end-to-end tests in `tests/cli/`, one
 module per feature, run the binary against a temporary T3 home with a minimal
 state database and real git repositories cloned from a local bare origin.
-`tests/cli/support.rs` builds that home and the repositories. Tests never touch
-the real `~/.t3`. Because the domain services call git directly, the cleanup
-rule is tested end to end against real repositories.
+`tests/cli/support.rs` builds that home and the repositories.
+`tests/file_size.rs` covers the file size check. Tests never touch the real
+`~/.t3`. Because the domain services call git directly, the cleanup rule is
+tested end to end against real repositories.
 
-`make check` runs rustfmt, Clippy with warnings as errors, a check that no
-crate is both a dependency and a dev-dependency, a check that hand-wrapped
-Markdown prose stays within 80 columns, tests, cargo-deny, line coverage of at
-least 80 percent through cargo-llvm-cov and a CRAP limit of 12 per function
+`make check` runs rustfmt, Clippy with warnings as errors, a check that no crate
+is both a dependency and a dev-dependency, a check that hand-wrapped Markdown
+prose stays within 80 columns, a limit of 800 lines per Rust file without its
+inline test module and 1,500 per test file, tests, cargo-deny, line coverage of
+at least 80 percent through cargo-llvm-cov and a CRAP limit of 12 per function
 through cargo-crap, which also reports duplicate functions.
 `make mutants` runs cargo-mutants on code changed since `MUTATION_BASE`
 (default `origin/main`) and fails on any surviving mutant.

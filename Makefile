@@ -1,9 +1,9 @@
 MUTATION_BASE ?= origin/main
 
-.PHONY: check fmt-check lint deps docs test deny coverage crap mutants mutants-all
+.PHONY: check fmt-check lint deps docs sizes test deny coverage crap mutants mutants-all
 
 ## Run every required gate. Run before committing.
-check: fmt-check lint deps docs test deny crap
+check: fmt-check lint deps docs sizes test deny crap
 
 fmt-check:
 	cargo fmt --check
@@ -21,6 +21,11 @@ deps:
 ## and PR guides keep one line per paragraph and stay out.
 docs:
 	LC_ALL=C awk -f scripts/doc-width.awk README.md AGENTS.md skills/*/SKILL.md docs/architecture/*.md docs/architecture/adr/*.md
+
+## Rust files stay within 800 lines without their inline test module, test files
+## within 1,500.
+sizes:
+	awk -f scripts/file-size.awk $$(find src tests -name '*.rs')
 
 test:
 	cargo test --locked

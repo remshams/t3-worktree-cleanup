@@ -131,3 +131,7 @@ ln -s "$PWD/skills/t3-worktree-cleanup" ~/.claude/skills/t3-worktree-cleanup
 ## Development
 
 See [AGENTS.md](AGENTS.md). `make check` runs every required gate.
+
+## License
+
+[MIT](LICENSE)

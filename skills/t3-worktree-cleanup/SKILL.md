@@ -1,6 +1,6 @@
 ---
 name: t3-worktree-cleanup
-description: Find and delete T3 Code worktrees whose threads have been inactive for days, including worktrees shared by several threads, and other inactive git worktrees of the same or named repositories. Use when the user asks to clean up, prune or free disk space from T3 or git worktrees, or asks which worktrees can be deleted.
+description: Use when the user asks to clean up or prune T3 Code or git worktrees, or which ones can be deleted.
 ---
 
 # T3 worktree cleanup
